@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+
+      - name: vet
+        run: go vet ./...
+
+      - name: test (race)
+        if: runner.os == 'Linux'
+        run: go test -race ./...
+
+      - name: test
+        if: runner.os == 'Windows'
+        run: go test ./...
+
+      - name: build
+        run: go build -o openticollect${{ runner.os == 'Windows' && '.exe' || '' }} ./cmd/server
+
+      # A settings save restarts the service in-process. On Windows this used to
+      # kill the service (syscall.Exec is unsupported), so prove it survives.
+      - name: smoke - settings save restarts in place
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:LISTEN_ADDR = "127.0.0.1:18080"
+          $env:DATABASE_PATH = Join-Path $env:RUNNER_TEMP "smoke.db"
+          $p = Start-Process -FilePath .\openticollect.exe -PassThru -NoNewWindow `
+               -RedirectStandardOutput smoke.log -RedirectStandardError smoke.err
+          function Wait-Healthy {
+            for ($i = 0; $i -lt 60; $i++) {
+              try { if ((Invoke-WebRequest -UseBasicParsing http://127.0.0.1:18080/healthz).StatusCode -eq 200) { return } } catch {}
+              Start-Sleep -Milliseconds 500
+            }
+            throw "service did not become healthy"
+          }
+          Wait-Healthy
+          Invoke-WebRequest -UseBasicParsing -Method Post http://127.0.0.1:18080/settings `
+            -Body @{ LOG_LEVEL = "debug" } | Out-Null
+          for ($i = 0; $i -lt 40 -and -not (Select-String -Quiet -Path smoke.log -Pattern "restarting to apply settings"); $i++) { Start-Sleep -Milliseconds 250 }
+          if (-not (Select-String -Quiet -Path smoke.log -Pattern "restarting to apply settings")) { Get-Content smoke.log; throw "no restart logged" }
+          Wait-Healthy
+          if ($p.HasExited) { Get-Content smoke.log, smoke.err; throw "process exited during restart" }
+          $starts = (Select-String -Path smoke.log -Pattern '"starting openTIcollect"').Count
+          if ($starts -lt 2) { Get-Content smoke.log; throw "expected 2 starts, saw $starts" }
+          Stop-Process -Id $p.Id
+          Write-Output "restart OK: pid $($p.Id) served before and after the save"
