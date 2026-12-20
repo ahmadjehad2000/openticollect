@@ -14,6 +14,30 @@ Anything that couldn't be tested is listed in [Not tested](#not-tested), not gue
 
 ---
 
+## Status in v0.9.0
+
+32 of the 35 gaps are fixed on branch `claude/affectionate-ptolemy-qsga32`. The three alerting gaps were left for later by decision.
+
+| Fixed in | Gaps |
+|---|---|
+| `ce61e63` tests and CI | QA-1, QA-2 |
+| `3379d64` security | SEC-1, SEC-2, SEC-3, SEC-4 (cert files; no ACME), SET-1 |
+| `7275009` detection and keywords | DET-1, DET-2, DET-3, KW-1, KW-2 (minimum 2 characters, for brands like HP), KW-3, KW-5 |
+| `ca29113` source health | BLIND-1 (crt.sh `exclude=expired`, stale-index warning, Cert Spotter for owned domains), BLIND-2, BLIND-3 |
+| `49953f1` domain monitoring | DOM-1, DOM-2, DOM-3 (no screenshots), DOM-4 |
+| `709d736` triage and keywords | TRI-1, TRI-2 (notes, history and actor; no assignee), KW-4 |
+| `eebf613` settings, ops, export, UI | SET-2, SET-3, OPS-1, OPS-2, OPS-3, OPS-4, EXP-1, UI-1 |
+| Not fixed (deferred) | ALERT-1, ALERT-2, ALERT-3 |
+
+What still limits coverage, measured during the fixes:
+
+- crt.sh's index trailed the logs by about three months (newest certificate 2026-09-22 on 2026-12-20). `certwatch` now says so instead of looking healthy, but substring CT search stays only as fresh as crt.sh.
+- dpaste's public list moves slowly (about one paste a day); Pastebin and ideone carry most paste volume.
+
+The sections below are the report as written, before the fixes.
+
+---
+
 ## Contents
 
 1. [How it was tested](#how-it-was-tested)

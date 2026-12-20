@@ -3,6 +3,7 @@ package collectors
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -104,6 +105,14 @@ func (d *DomainWatch) Run(ctx context.Context, in Input) (Result, error) {
 			break
 		}
 		snap, err := d.snapshot(ctx, rv, t.Domain)
+		if errors.Is(err, errNXDomain) {
+			// The domain itself is gone from DNS: that is the finding, not a
+			// collector failure.
+			ok++
+			res.ItemsFetched++
+			res.Findings = append(res.Findings, missingDomainFinding(t))
+			continue
+		}
 		if err != nil {
 			in.Logger.Warn("domainwatch: DNS snapshot failed", "domain", t.Domain, "err", err)
 			failed = append(failed, t.Domain)
@@ -140,6 +149,12 @@ func (d *DomainWatch) Run(ctx context.Context, in Input) (Result, error) {
 func (d *DomainWatch) snapshot(ctx context.Context, rv *resolver, domain string) (dnsSnapshot, error) {
 	var s dnsSnapshot
 	ns, err := rv.ns(ctx, domain)
+	if err != nil && definitelyAbsent(err) && !errors.Is(err, errNXDomain) {
+		err = errNXDomain // the system resolver's "no such host"
+	}
+	if errors.Is(err, errNXDomain) {
+		return s, errNXDomain
+	}
 	if err != nil || len(ns) == 0 {
 		return s, fmt.Errorf("NS lookup: %v", err)
 	}
@@ -430,6 +445,21 @@ func fetchSnippet(ctx context.Context, client *http.Client, u string) string {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	return string(b)
+}
+
+// missingDomainFinding reports a protected domain that does not exist in DNS:
+// expired and deleted, or a typo on the watchlist.
+func missingDomainFinding(t watchedDomain) models.Finding {
+	return models.Finding{
+		Source:         "domainwatch",
+		SourceURL:      "https://rdap.org/domain/" + t.Domain,
+		MatchedKeyword: t.Keyword.Value,
+		Severity:       "warn",
+		Excerpt: fmt.Sprintf("%s does not exist in DNS (NXDOMAIN). If it is yours, its registration may "+
+			"have expired or been deleted, and anyone can register it; if it is a typo on the watchlist, fix it there.", t.Domain),
+		Hash:   models.HashFinding("domainwatch-nxdomain", t.Domain, ""),
+		Status: "new",
+	}
 }
 
 // expiryFinding warns when the registration ends within 30 days.

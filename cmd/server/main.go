@@ -32,6 +32,10 @@ var errRestart = errors.New("restart requested")
 const schedulerStopTimeout = 15 * time.Second
 
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "-version" || os.Args[1] == "--version" || os.Args[1] == "version") {
+		fmt.Println(version.String())
+		return
+	}
 	// The log buffer outlives restarts so the Logs page keeps its history.
 	logs := logbuf.New(500)
 	for {

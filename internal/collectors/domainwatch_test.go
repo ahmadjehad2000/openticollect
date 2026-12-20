@@ -154,3 +154,20 @@ func TestMailAuthFindings(t *testing.T) {
 		}
 	}
 }
+
+func TestDomainWatchMissingDomain(t *testing.T) {
+	dns := &fakeDNS{recs: map[string][]string{"acme.com/NS": {"ns1.example."}}}
+	client := clientFor(t, http.HandlerFunc(dns.handler))
+	dw := &DomainWatch{resolver: "doh", dohURL: "https://doh.test/dns-query", workers: 2, maxSubs: 5}
+	res, err := dw.Run(t.Context(), testInput(client, kw("acme.com", "warn"), kw("acme-gone.com", "warn")))
+	if err != nil || res.Warning != "" {
+		t.Fatalf("err=%v warning=%q; a vanished domain is a finding, not a failure", err, res.Warning)
+	}
+	found := false
+	for _, f := range res.Findings {
+		found = found || (strings.Contains(f.Excerpt, "acme-gone.com does not exist in DNS") && f.Severity == "warn")
+	}
+	if !found {
+		t.Fatalf("findings = %+v", res.Findings)
+	}
+}

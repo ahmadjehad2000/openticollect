@@ -1,11 +1,11 @@
 BINARY  := openticollect
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS := -X openticollect/internal/version.Version=$(VERSION)
+LDFLAGS := -s -w -X openticollect/internal/version.Version=$(VERSION)
 
 .PHONY: build run lint clean
 
 build:
-	CGO_ENABLED=0 go build -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/server
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/server
 
 run: build
 	./$(BINARY)

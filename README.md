@@ -8,7 +8,8 @@
 <p align="center">
   <img alt="Go 1.25+" src="https://img.shields.io/badge/Go-1.25%2B-00ADD8?logo=go&logoColor=white">
   <img alt="Single static binary" src="https://img.shields.io/badge/binary-static%2C%20CGO--free-2ea44f">
-  <img alt="Docker" src="https://img.shields.io/badge/docker-32%20MB-2496ED?logo=docker&logoColor=white">
+  <a href="https://github.com/ahmadjehad2000/openticollect/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/ahmadjehad2000/openticollect?sort=semver"></a>
+  <img alt="Docker image on ghcr.io" src="https://img.shields.io/badge/docker-ghcr.io-2496ED?logo=docker&logoColor=white">
   <img alt="STIX 2.1" src="https://img.shields.io/badge/export-STIX%202.1-6f42c1">
   <img alt="Collectors" src="https://img.shields.io/badge/collectors-21-orange">
   <img alt="No API keys required" src="https://img.shields.io/badge/API%20keys-optional-lightgrey">
@@ -173,7 +174,33 @@ flowchart LR
 
 ## Quickstart
 
-**Docker** (recommended; the SQLite database persists in `./data`):
+There are four ways to run it. Each serves the console on
+http://localhost:8080, reachable from this machine only until you read
+[Security](#security).
+
+**Release binary** (one file, no dependencies). Download the archive for
+your system from [Releases](https://github.com/ahmadjehad2000/openticollect/releases),
+check it against `SHA256SUMS`, and run it:
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+```bash
+tar xzf openticollect_*_linux_amd64.tar.gz && cd openticollect_*_linux_amd64 && ./openticollect
+```
+
+On Windows, unzip and run `openticollect.exe`. The database is created as
+`openticollect.db` in the working directory; set `DATABASE_PATH` to move it.
+
+**Docker image** (amd64 and arm64):
+
+```bash
+docker run -d --name openticollect -p 127.0.0.1:8080:8080 -v openticollect-data:/data ghcr.io/ahmadjehad2000/openticollect:latest
+```
+
+**Docker Compose** (adds the optional Tor proxy; the SQLite database persists
+in `./data`):
 
 ```bash
 cp .env.backup .env
@@ -201,6 +228,11 @@ Use `docker compose up -d` to run without Tor.
 ```bash
 make run
 ```
+
+**Upgrading from an untagged build?** Version 0.9.0 changes a few defaults:
+the console binds to `127.0.0.1`, the image runs as uid 10001, and regex
+keywords are case-insensitive. Read the
+[breaking changes](CHANGELOG.md#breaking-changes) before upgrading.
 
 Then open the **Keywords** page and add:
 
@@ -321,7 +353,7 @@ For every domain you protect:
 | Name servers or mail servers of your domain changed | `domainwatch` | `critical` |
 | SPF or DMARC record changed | `domainwatch` | `warn` |
 | Subdomain pointing at a name that no longer exists, or at an unclaimed S3 bucket, GitHub Pages site, Heroku app or Azure site (takeover risk) | `domainwatch` | `critical` |
-| Domain registration expiring within 30 days | `domainwatch` | `warn` |
+| Domain registration expiring within 30 days, or the domain gone from DNS | `domainwatch` | `warn` |
 | Missing SPF or DMARC, or DMARC `p=none` | `domainwatch` | `info` (`warn` for SPF `+all`) |
 | Your domain in public code next to a secret | `github` | escalated to `critical` when a credential names your brand |
 
@@ -487,7 +519,19 @@ go test -race ./...
 ```
 
 `make build` produces a CGO-free static binary at `./openticollect`. `make
-lint` runs `go vet` and checks `gofmt`.
+lint` runs `go vet` and checks `gofmt`. Checks against the real upstream
+services (crt.sh, Cert Spotter, paste sites, DNS) are kept out of the normal
+run:
+
+```bash
+go test -tags live -run Live -v ./internal/collectors/
+```
+
+CI runs the tests on Linux (with the race detector) and Windows, a Windows
+save-and-restart smoke test, and builds the Docker images. Pushing a tag
+such as `v0.9.0` runs the release workflow: six binaries with `SHA256SUMS`,
+release notes from [`CHANGELOG.md`](CHANGELOG.md), and the multi-arch image
+on ghcr.io.
 
 ```
 cmd/server/      entry point, wiring, graceful shutdown
@@ -498,7 +542,7 @@ internal/
   risk/          deterministic 0-100 risk scoring
   correlation/   built-in, custom, and indicator-based correlation
   scheduler/     a goroutine per collector, jitter, backoff, time budgets
-  store/         SQLite (pure Go): schema, migrations, queries
+  store/         SQLite (pure Go): schema, migrations, queries, retention
   notifier/      webhook and email delivery
   server/        HTTP handlers, middleware, read API, STIX, templates
 web/             embedded templates and static assets
