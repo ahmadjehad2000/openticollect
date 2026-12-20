@@ -16,6 +16,16 @@ type Keyword struct {
 	CreatedAt time.Time
 }
 
+// Asset is a domain the user owns ("owned") or holds only to keep it from
+// others ("defensive").
+type Asset struct {
+	ID        int64
+	Domain    string // registrable domain, lowercase
+	Kind      string // "owned" | "defensive"
+	Note      string
+	CreatedAt time.Time
+}
+
 type Finding struct {
 	ID             int64
 	Source         string

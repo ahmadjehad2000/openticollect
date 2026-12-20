@@ -129,6 +129,13 @@ func (s *Server) handleSourceTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	assets, err := s.store.ListAssets()
+	if err != nil {
+		w.Write([]byte(`<span class="status-err">` +
+			template.HTMLEscapeString(err.Error()) + `</span>`))
+		return
+	}
+
 	var tor *http.Client
 	if s.cfg.TorProxy != "" {
 		if tc, terr := collectors.TorClient(s.cfg.TorProxy); terr == nil {
@@ -141,10 +148,12 @@ func (s *Server) handleSourceTest(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	res, runErr := col.Run(ctx, collectors.Input{
 		Keywords: keywords,
+		Assets:   assets,
 		HTTP:     collectors.DefaultHTTPClient(),
 		Tor:      tor,
 		Logger:   s.log,
 		State:    collectors.NewMemState(),
+		Shared:   s.store.StateFor(collectors.SharedStateName),
 	})
 	if runErr != nil {
 		w.Write([]byte(`<span class="status-err">failed: ` +

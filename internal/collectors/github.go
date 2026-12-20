@@ -82,12 +82,12 @@ func (g *GitHub) queries(kws []models.Keyword) []string {
 
 func (g *GitHub) Run(ctx context.Context, in Input) (Result, error) {
 	var res Result
-	qs := g.queries(in.Keywords)
+	qs := g.queries(domainKeywords(in))
 	if len(qs) == 0 {
 		in.Logger.Info("github: no domain keywords to search for; add e.g. acme.com")
 		return res, nil
 	}
-	m := matcher.New(in.Keywords)
+	m := matcher.New(domainKeywords(in))
 	headers := map[string]string{
 		"Authorization":        "Bearer " + g.token,
 		"Accept":               "application/vnd.github.text-match+json",

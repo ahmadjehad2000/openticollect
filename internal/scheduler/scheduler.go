@@ -185,12 +185,19 @@ func (s *Scheduler) runCollector(ctx context.Context, c collectors.Collector) er
 		return err
 	}
 
+	assets, err := s.store.ListAssets()
+	if err != nil {
+		s.log.Error("scheduler: load assets failed", "collector", c.Name(), "err", err)
+		return err
+	}
+
 	runCtx, cancel := context.WithTimeout(ctx, collectors.RunTimeout(c, runTimeout))
 	defer cancel()
 	in := collectors.Input{
-		Keywords: keywords, HTTP: s.http, Tor: s.tor,
+		Keywords: keywords, Assets: assets, HTTP: s.http, Tor: s.tor,
 		Logger: s.log.With("collector", c.Name()),
 		State:  s.store.StateFor(c.Name()),
+		Shared: s.store.StateFor(collectors.SharedStateName),
 	}
 
 	started := time.Now()

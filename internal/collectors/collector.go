@@ -26,10 +26,16 @@ type Collector interface {
 // Input is passed to every collector run.
 type Input struct {
 	Keywords []models.Keyword
-	HTTP     *http.Client
-	Tor      *http.Client // nil if Tor disabled
-	Logger   *slog.Logger
-	State    State // persistent per-collector memory; nil => throwaway
+	// Assets are the user's own and defensively registered domains.
+	Assets []models.Asset
+	HTTP   *http.Client
+	Tor    *http.Client // nil if Tor disabled
+	Logger *slog.Logger
+	State  State // persistent per-collector memory; nil => throwaway
+	// Shared is memory every collector can read and write, for facts one
+	// collector learns and another uses (certwatch's hostnames for
+	// domainwatch). nil => throwaway.
+	Shared State
 }
 
 // Budgeted is implemented by collectors that need longer than the default
@@ -122,6 +128,7 @@ func All(cfg *config.Config) []Collector {
 		NewRansomware(cfg),
 		NewCertWatch(cfg),
 		NewLookalike(cfg),
+		NewDomainWatch(cfg),
 		NewGitHub(cfg),
 	}
 }

@@ -72,14 +72,16 @@ type Config struct {
 	DarkwebRansomwareSeeds bool     // seed the crawl with live ransomware leak sites
 
 	// Brand and domain protection.
-	EnableRansomware bool     // ransomware leak-site victim monitoring
-	EnableCertWatch  bool     // Certificate Transparency watch (crt.sh)
-	EnableLookalike  bool     // typosquat / lookalike domain detection
-	LookalikeMax     int      // max permutations checked per watched domain
-	LookalikeTLDs    []string // extra TLDs tried for each watched domain
-	DNSResolver      string   // "system" | "doh"
-	GitHubToken      string   // GitHub code search for leaked secrets
-	GitHubQueryTerms []string // terms paired with each watched domain
+	EnableRansomware  bool     // ransomware leak-site victim monitoring
+	EnableCertWatch   bool     // Certificate Transparency watch (crt.sh)
+	EnableLookalike   bool     // typosquat / lookalike domain detection
+	EnableDomainWatch bool     // DNS change, takeover and expiry watch on owned domains
+	LookalikeMax      int      // max permutations checked per watched domain
+	LookalikeWorkers  int      // parallel DNS lookups for the lookalike hunt
+	LookalikeTLDs     []string // extra TLDs tried for each watched domain
+	DNSResolver       string   // "system" | "doh"
+	GitHubToken       string   // GitHub code search for leaked secrets
+	GitHubQueryTerms  []string // terms paired with each watched domain
 
 	// UserAgent overrides the collectors' User-Agent when set.
 	UserAgent string
@@ -177,13 +179,14 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 		OnionSearchURLs:        splitList(getenv("ONION_SEARCH_URLS")),
 		DarkwebRansomwareSeeds: str("DARKWEB_RANSOMWARE_SEEDS", "true") == "true",
 
-		EnableRansomware: str("ENABLE_RANSOMWARE", "true") == "true",
-		EnableCertWatch:  str("ENABLE_CERTWATCH", "true") == "true",
-		EnableLookalike:  str("ENABLE_LOOKALIKE", "true") == "true",
-		LookalikeTLDs:    splitList(str("LOOKALIKE_TLDS", defaultLookalikeTLDs)),
-		DNSResolver:      str("DNS_RESOLVER", "system"),
-		GitHubToken:      getenv("GITHUB_TOKEN"),
-		GitHubQueryTerms: splitList(str("GITHUB_QUERY_TERMS", "password,secret,api_key,token")),
+		EnableRansomware:  str("ENABLE_RANSOMWARE", "true") == "true",
+		EnableCertWatch:   str("ENABLE_CERTWATCH", "true") == "true",
+		EnableLookalike:   str("ENABLE_LOOKALIKE", "true") == "true",
+		EnableDomainWatch: str("ENABLE_DOMAINWATCH", "true") == "true",
+		LookalikeTLDs:     splitList(str("LOOKALIKE_TLDS", defaultLookalikeTLDs)),
+		DNSResolver:       str("DNS_RESOLVER", "system"),
+		GitHubToken:       getenv("GITHUB_TOKEN"),
+		GitHubQueryTerms:  splitList(str("GITHUB_QUERY_TERMS", "password,secret,api_key,token")),
 
 		UserAgent: getenv("HTTP_USER_AGENT"),
 	}
@@ -200,6 +203,7 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 		{"DARKWEB_DEPTH", 2, 0, &cfg.DarkwebDepth},
 		{"TOR_CONCURRENCY", 6, 1, &cfg.TorConcurrency},
 		{"LOOKALIKE_MAX", 800, 10, &cfg.LookalikeMax},
+		{"LOOKALIKE_WORKERS", 64, 1, &cfg.LookalikeWorkers},
 	}
 	for _, it := range ints {
 		n, err := strconv.Atoi(str(it.key, strconv.Itoa(it.def)))
@@ -210,6 +214,9 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 			n = it.min
 		}
 		*it.dest = n
+	}
+	if cfg.LookalikeWorkers > 256 { // past this, resolvers rate-limit or drop queries
+		cfg.LookalikeWorkers = 256
 	}
 	switch cfg.DNSResolver {
 	case "system", "doh":

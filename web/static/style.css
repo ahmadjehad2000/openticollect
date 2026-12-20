@@ -159,6 +159,7 @@ h1, h2, h3 { font-weight: 700; margin: 0; }
 h2 { font-size: var(--t-md); }
 h3 { font-size: var(--t-base); margin-bottom: 8px; }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 12px; }
+.section-gap { margin-top: 36px; }
 .link { font-size: var(--t-sm); }
 .label { margin: 0 0 4px; font-size: var(--t-sm); color: var(--ink-dim); }
 .hint { margin: 6px 0 0; font-size: var(--t-xs); color: var(--ink-dim); }

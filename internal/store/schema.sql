@@ -82,3 +82,14 @@ CREATE TABLE IF NOT EXISTS collector_state (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (source, key)
 );
+
+-- assets are domains the user owns or registered defensively. Owned domains
+-- are protected like domain keywords (lookalikes, certificates, DNS watch);
+-- defensive registrations are only recognised as "yours", never reported.
+CREATE TABLE IF NOT EXISTS assets (
+  id INTEGER PRIMARY KEY,
+  domain TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN ('owned','defensive')) DEFAULT 'owned',
+  note TEXT NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

@@ -29,6 +29,7 @@ var sourceTrust = map[string]int{
 	"ransomware":    15,
 	"github":        14,
 	"lookalike":     13,
+	"domainwatch":   14,
 	"certwatch":     11,
 	"pastebin":      12,
 	"x":             8,

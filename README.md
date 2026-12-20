@@ -10,7 +10,7 @@
   <img alt="Single static binary" src="https://img.shields.io/badge/binary-static%2C%20CGO--free-2ea44f">
   <img alt="Docker" src="https://img.shields.io/badge/docker-32%20MB-2496ED?logo=docker&logoColor=white">
   <img alt="STIX 2.1" src="https://img.shields.io/badge/export-STIX%202.1-6f42c1">
-  <img alt="Collectors" src="https://img.shields.io/badge/collectors-20-orange">
+  <img alt="Collectors" src="https://img.shields.io/badge/collectors-21-orange">
   <img alt="No API keys required" src="https://img.shields.io/badge/API%20keys-optional-lightgrey">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
@@ -150,7 +150,7 @@ flowchart LR
     TG -. forwarded-from channels .-> TG
 ```
 
-1. **Collect.** 20 collectors run on independent schedules, with jitter,
+1. **Collect.** 21 collectors run on independent schedules, with jitter,
    exponential backoff, and a time budget per source.
 2. **Match.** Text is normalized first: case, accents, extra whitespace and
    Unicode look-alikes are folded, and defanged indicators like `acme[.]com`
@@ -210,7 +210,8 @@ and ready to triage.
 | `darkweb` | Ahmia search, plus a budgeted Tor crawl of your onion list, search hits, live ransomware leak sites, and previously found onions | none (Tor for the crawl) |
 | `ransomware` | Victim posts on ransomware leak sites (ransomware.live, RansomLook), plus a search of older posts | none |
 | `certwatch` | Certificate Transparency: new TLS certificates naming your brand outside your domains (crt.sh), and new hostnames under your own domains (Cert Spotter) | none |
-| `lookalike` | Typosquat and lookalike domains, checked in DNS, for mail servers, and on the web | none |
+| `lookalike` | Typosquat and lookalike domains, checked in DNS, for mail servers, and on the web; dated through RDAP | none |
+| `domainwatch` | Your own domains: DNS changes, dangling CNAMEs (subdomain takeover), expiry, SPF and DMARC | none |
 | `github` | Public code naming your domains next to passwords, secrets, or tokens | `GITHUB_TOKEN` |
 | `pastes` | New public pastes on Pastebin, dpaste, and ideone; each paste is read once | none (optional `PASTEBIN_SCRAPE`) |
 | `x` | X (Twitter) search through a Nitter instance | none |
@@ -227,7 +228,7 @@ and ready to triage.
 | `nvd` | NVD CVE feed | optional `NVD_API_KEY` |
 | `cisakev` | CISA Known Exploited Vulnerabilities catalog | none |
 
-**14 of the 20 work with no key.** A collector missing its configuration
+**15 of the 21 work with no key.** A collector missing its configuration
 shows as *misconfigured* on the **Sources** page and never blocks the rest.
 That page also tracks each source's success rate and has a **Test** button
 that runs any source on demand without moving its crawl position.
@@ -288,7 +289,13 @@ while keeping every run bounded. Binary downloads are never fetched.
 
 ## Domain protection
 
-For every domain on your watchlist:
+Domain keywords such as `acme.com` are protected automatically. On the
+**Keywords** page, **Domains you own** adds more without matching their name
+everywhere, and records *defensive registrations* (say `acme-login.com`,
+bought to keep it from others) so they are recognised as yours and never
+reported.
+
+For every domain you protect:
 
 | Signal | Collector | Severity |
 |---|---|---|
@@ -299,13 +306,28 @@ For every domain on your watchlist:
 | Typosquat with working mail servers, able to send phishing | `lookalike` | `warn` |
 | Lookalike site whose page names your brand | `lookalike` | `critical` |
 | Typosquat that redirects to a domain you own | `lookalike` | `info`, marked as your own defensive registration |
+| Lookalike registered in the last 30 days | `lookalike` | raised one level, with registration date, registrar and hosting network |
+| Name servers or mail servers of your domain changed | `domainwatch` | `critical` |
+| SPF or DMARC record changed | `domainwatch` | `warn` |
+| Subdomain pointing at a name that no longer exists, or at an unclaimed S3 bucket, GitHub Pages site, Heroku app or Azure site (takeover risk) | `domainwatch` | `critical` |
+| Domain registration expiring within 30 days | `domainwatch` | `warn` |
+| Missing SPF or DMARC, or DMARC `p=none` | `domainwatch` | `info` (`warn` for SPF `+all`) |
 | Your domain in public code next to a secret | `github` | escalated to `critical` when a credential names your brand |
 
 The typosquat engine generates candidates by omission, repetition,
 transposition, keyboard slips, homoglyphs (`rn`→`m`, `l`→`1`), bit flips,
-hyphenation, phishing affixes (`acme-login`, `secure-acme`), and TLD swaps.
-If the local DNS resolver does not answer both address and mail-server
-lookups, it switches to DNS-over-HTTPS by itself.
+hyphenation, phishing affixes (`acme-login`, `secure-acme`), and TLD swaps,
+checking the most abused kinds (phishing words and look-alike letters) first.
+A candidate that does not exist is skipped for a week, so after the first
+run each hunt only re-resolves what changed. Registration data comes from
+RDAP and the hosting network from Team Cymru's DNS service, both free and
+cached for a week. If the local DNS resolver does not answer both address
+and mail-server lookups, it switches to DNS-over-HTTPS by itself.
+
+`domainwatch` checks your domains every 6 hours. Its first run records the
+DNS baseline, so it reports changes from then on. Subdomains come from a
+list of common names plus every hostname `certwatch` has seen in
+Certificate Transparency.
 
 ## Integrations
 
@@ -365,6 +387,8 @@ changed live on the **Settings** page. The ones you are most likely to set:
 | `DARKWEB_MAX_PAGES`, `DARKWEB_DEPTH`, `TOR_CONCURRENCY` | crawl budget, link depth, parallel fetches (300 / 2 / 6) |
 | `GITHUB_TOKEN` | enables GitHub leak search |
 | `LOOKALIKE_MAX`, `LOOKALIKE_TLDS` | typosquat candidates per domain and the TLDs to try |
+| `LOOKALIKE_WORKERS` | parallel DNS lookups for the typosquat hunt (default 64, at most 256) |
+| `ENABLE_DOMAINWATCH` | DNS change, subdomain takeover and expiry watch on your own domains (default `true`) |
 | `WEBHOOK_URL`, `WEBHOOK_SECRET`, `SMTP_*` | alerts |
 | `API_KEY` | read API and STIX export |
 | `BASIC_AUTH_USER`, `BASIC_AUTH_PASS` | console password |
@@ -442,7 +466,7 @@ lint` runs `go vet` and checks `gofmt`.
 ```
 cmd/server/      entry point, wiring, graceful shutdown
 internal/
-  collectors/    the 20 collectors and their saved crawl state
+  collectors/    the 21 collectors and their saved crawl state
   matcher/       whole-word, Unicode-folding keyword matching
   ioc/           indicator and leaked-credential extraction
   risk/          deterministic 0-100 risk scoring

@@ -1,6 +1,8 @@
 package server
 
 import (
+	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -77,5 +79,29 @@ func TestPartialRunWarningShowsDegraded(t *testing.T) {
 	_, dash := e.do(t, "GET", "/", nil)
 	if !strings.Contains(dash, "Needs attention") || !strings.Contains(dash, "stale data") {
 		t.Error("dashboard doesn't list the degraded source")
+	}
+}
+
+func TestOwnedDomainsSection(t *testing.T) {
+	e := newTestEnv(t, nil)
+	resp, body := e.do(t, "POST", "/assets", url.Values{"domain": {"https://shop.acme.de/x"}, "kind": {"owned"}, "note": {"EU shop"}})
+	if resp.StatusCode != 200 || strings.Contains(body, "error-banner") {
+		t.Fatalf("add: %d %s", resp.StatusCode, body)
+	}
+	_, body = e.do(t, "POST", "/assets", url.Values{"domain": {"acme"}, "kind": {"owned"}})
+	if !strings.Contains(body, "not a registrable domain") {
+		t.Fatalf("a bare word must be refused: %s", body)
+	}
+	_, page := e.do(t, "GET", "/keywords", nil)
+	if !strings.Contains(page, "Domains you own") || !strings.Contains(page, "acme.de") || !strings.Contains(page, "EU shop") {
+		t.Fatal("Keywords page doesn't list the owned domain")
+	}
+	as, _ := e.store.ListAssets()
+	if len(as) != 1 {
+		t.Fatalf("assets = %+v", as)
+	}
+	e.do(t, "POST", fmt.Sprintf("/assets/%d/delete", as[0].ID), nil)
+	if as, _ = e.store.ListAssets(); len(as) != 0 {
+		t.Fatalf("delete left %+v", as)
 	}
 }

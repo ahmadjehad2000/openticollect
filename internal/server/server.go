@@ -191,6 +191,8 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /keywords", s.handleKeywordAdd)
 	mux.HandleFunc("POST /keywords/{id}/toggle", s.handleKeywordToggle)
 	mux.HandleFunc("POST /keywords/{id}/delete", s.handleKeywordDelete)
+	mux.HandleFunc("POST /assets", s.handleAssetAdd)
+	mux.HandleFunc("POST /assets/{id}/delete", s.handleAssetDelete)
 	mux.HandleFunc("GET /analytics", s.handleAnalytics)
 	mux.HandleFunc("GET /correlation", s.handleCorrelation)
 	mux.HandleFunc("POST /correlation", s.handleCorrelationRuleAdd)

@@ -29,5 +29,43 @@ Matching ignores case, accents and extra spaces, and sees through defanged text 
 </tbody>
 </table>
 </div>
+
+<div class="section-head section-gap" id="domains"><h2>Domains you own</h2></div>
+<form class="card add-form" hx-post="/assets" hx-target="#asset-error" hx-swap="innerHTML">
+<div class="field grow">
+<label for="asset-domain">Domain</label>
+<input id="asset-domain" type="text" name="domain" placeholder="acme.com" required autocomplete="off" spellcheck="false">
+</div>
+<div class="field">
+<label for="asset-kind">It is</label>
+<select id="asset-kind" name="kind"><option value="owned">In use (protect it)</option><option value="defensive">A defensive registration</option></select>
+</div>
+<div class="field grow">
+<label for="asset-note">Note</label>
+<input id="asset-note" type="text" name="note" placeholder="Optional, e.g. EU shop" autocomplete="off" maxlength="200">
+</div>
+<button class="btn btn-primary" type="submit">Add domain</button>
+<p class="hint full">Domains in use are protected like domain keywords: lookalike, certificate and DNS monitoring, without matching their name in every paste.
+Defensive registrations, such as <code>acme-login.com</code> bought to keep it from others, are recognised as yours and never reported as lookalikes.</p>
+</form>
+<div id="asset-error"></div>
+<div class="table-wrap">
+<table class="data-table">
+<thead><tr><th>Domain</th><th>Kind</th><th>Note</th><th></th></tr></thead>
+<tbody>
+{{if .Assets}}{{range .Assets}}
+<tr id="asset-{{.ID}}">
+<td class="mono">{{.Domain}}</td>
+<td>{{if eq .Kind "defensive"}}Defensive{{else}}In use{{end}}</td>
+<td>{{.Note}}</td>
+<td class="row-actions"><button class="btn btn-ghost btn-sm" type="button" hx-post="/assets/{{.ID}}/delete"
+hx-target="#asset-{{.ID}}" hx-swap="outerHTML" hx-confirm="Remove {{.Domain}} from your domains?">Remove</button></td>
+</tr>
+{{end}}{{else}}
+<tr><td colspan="4"><div class="empty"><strong>No domains listed.</strong><span>Domain keywords above are protected too; list extra domains and defensive registrations here.</span></div></td></tr>
+{{end}}
+</tbody>
+</table>
+</div>
 {{end}}
 {{end}}

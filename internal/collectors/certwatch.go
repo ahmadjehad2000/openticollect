@@ -78,12 +78,13 @@ type crtEntry struct {
 
 func (c *CertWatch) Run(ctx context.Context, in Input) (Result, error) {
 	var res Result
-	terms := brandTerms(in.Keywords)
+	terms := brandTerms(domainKeywords(in))
 	if len(terms) == 0 {
 		in.Logger.Info("certwatch: no domain or brand keywords to watch; add e.g. acme.com")
 		return res, nil
 	}
-	owned := watchedDomains(in.Keywords)
+	owned := protectedDomains(in)
+	known := knownDomains(in)
 	cutoff := time.Now().Add(-c.window)
 
 	ok, total := 0, 0
@@ -103,7 +104,7 @@ func (c *CertWatch) Run(ctx context.Context, in Input) (Result, error) {
 			newest = nb
 		}
 		res.ItemsFetched += len(entries)
-		res.Findings = append(res.Findings, c.classify(t, entries, owned, cutoff)...)
+		res.Findings = append(res.Findings, c.classify(t, entries, known, cutoff)...)
 	}
 
 	var warnings []string

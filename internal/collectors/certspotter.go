@@ -124,6 +124,9 @@ func (c *CertWatch) ownedDomain(ctx context.Context, in Input, st State, d watch
 		hosts = hosts[:csMaxKnownHosts]
 	}
 	setStateStrings(st, hostsKey, hosts)
+	if in.Shared != nil {
+		setStateStrings(in.Shared, "hosts:"+d.Domain, hosts) // domainwatch checks these for takeover
+	}
 	return nil
 }
 

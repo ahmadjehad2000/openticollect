@@ -13,6 +13,7 @@ import (
 
 type keywordsData struct {
 	Keywords []keywordView
+	Assets   []models.Asset
 	Err      string
 }
 
@@ -36,9 +37,14 @@ func (s *Server) handleKeywords(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Keywords = append(d.Keywords, v)
 	}
+	if as, err := s.store.ListAssets(); err != nil {
+		d.Err = "Failed to load domains: " + err.Error()
+	} else {
+		d.Assets = as
+	}
 	s.render(w, "keywords", pageData{
 		Nav: "keywords", Title: "Keywords", Heading: "Keywords",
-		Description: "Watchlist of literals and regexes.", Data: d,
+		Description: "What to look for, and which domains are yours.", Data: d,
 	})
 }
 
@@ -104,4 +110,25 @@ func (s *Server) keywordByID(id int64) (models.Keyword, error) {
 		}
 	}
 	return models.Keyword{}, fmt.Errorf("keyword %d not found", id)
+}
+
+func (s *Server) handleAssetAdd(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if _, err := s.store.CreateAsset(r.FormValue("domain"), r.FormValue("kind"), r.FormValue("note")); err != nil {
+		w.Write([]byte(`<div class="error-banner">` + template.HTMLEscapeString(err.Error()) + `</div>`))
+		return
+	}
+	w.Header().Set("HX-Redirect", "/keywords")
+}
+
+func (s *Server) handleAssetDelete(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad id", http.StatusBadRequest)
+		return
+	}
+	if err := s.store.DeleteAsset(id); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 }
