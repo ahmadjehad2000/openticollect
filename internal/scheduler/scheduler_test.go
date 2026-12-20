@@ -1,0 +1,71 @@
+package scheduler
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"openticollect/internal/collectors"
+	"openticollect/internal/config"
+	"openticollect/internal/notifier"
+	"openticollect/internal/store"
+)
+
+// stubCollector returns err from Run, after waiting for ctx if block is set.
+type stubCollector struct {
+	block bool
+	err   error
+}
+
+func (stubCollector) Name() string                       { return "stub" }
+func (stubCollector) Enabled(*config.Config) bool        { return true }
+func (stubCollector) MissingEnv(*config.Config) []string { return nil }
+func (stubCollector) Interval() time.Duration            { return time.Hour }
+func (c stubCollector) Run(ctx context.Context, _ collectors.Input) (collectors.Result, error) {
+	if c.block {
+		<-ctx.Done()
+		return collectors.Result{}, ctx.Err()
+	}
+	return collectors.Result{}, c.err
+}
+
+func newTestScheduler(t *testing.T, c collectors.Collector) (*Scheduler, *store.Store) {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return New(&config.Config{}, st, notifier.New(nil), []collectors.Collector{c}, nil, nil, nil, nil), st
+}
+
+// A run cut short by shutdown or a settings restart must not be recorded as a
+// source failure: that would lower health and could auto-quiet the source.
+func TestRunInterruptedByShutdownIsNotRecorded(t *testing.T) {
+	s, st := newTestScheduler(t, stubCollector{block: true})
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+
+	if err := s.runCollector(ctx, stubCollector{block: true}); err != nil {
+		t.Fatalf("runCollector() = %v, want nil for an interrupted run", err)
+	}
+	if run, err := st.LatestRun("stub"); err != nil || run != nil {
+		t.Fatalf("LatestRun() = %+v, %v; want no recorded run", run, err)
+	}
+}
+
+// A genuine failure while the scheduler is running is still recorded.
+func TestRealFailureIsRecorded(t *testing.T) {
+	boom := errors.New("status 503")
+	s, st := newTestScheduler(t, stubCollector{err: boom})
+
+	if err := s.runCollector(context.Background(), stubCollector{err: boom}); !errors.Is(err, boom) {
+		t.Fatalf("runCollector() = %v, want %v", err, boom)
+	}
+	run, err := st.LatestRun("stub")
+	if err != nil || run == nil || run.OK {
+		t.Fatalf("LatestRun() = %+v, %v; want a recorded failed run", run, err)
+	}
+}

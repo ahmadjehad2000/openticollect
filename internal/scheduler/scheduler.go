@@ -163,6 +163,14 @@ func (s *Scheduler) runCollector(ctx context.Context, c collectors.Collector) er
 	res, runErr := safeRun(c, runCtx, in)
 	finished := time.Now()
 
+	// A run cut short because the scheduler is stopping (shutdown or a
+	// settings restart) says nothing about the source's health: recording it
+	// would count as a failure and could auto-quiet a healthy source.
+	if runErr != nil && ctx.Err() != nil {
+		s.log.Debug("scheduler: run interrupted by shutdown; not recorded", "collector", c.Name())
+		return nil
+	}
+
 	var inserted []models.Finding
 	if runErr == nil {
 		inserted, err = s.store.InsertFindings(res.Findings)

@@ -6,6 +6,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"openticollect/internal/config"
@@ -53,14 +54,26 @@ type Result struct {
 
 // userAgent is sent on every request. It defaults to the openTIcollect
 // version string; SetUserAgent overrides it (HTTP_USER_AGENT), which helps
-// with sites that refuse non-browser clients.
-var userAgent = version.String()
+// with sites that refuse non-browser clients. It is atomic because a settings
+// restart sets it while the previous run's last requests may still be in flight.
+var userAgent atomic.Pointer[string]
 
-// SetUserAgent overrides the User-Agent for every collector request.
+// SetUserAgent overrides the User-Agent for every collector request. An empty
+// value restores the default, so clearing the setting takes effect on restart.
 func SetUserAgent(ua string) {
-	if ua != "" {
-		userAgent = ua
+	if ua == "" {
+		userAgent.Store(nil)
+		return
 	}
+	userAgent.Store(&ua)
+}
+
+// UserAgent reports the User-Agent collectors currently send.
+func UserAgent() string {
+	if p := userAgent.Load(); p != nil {
+		return *p
+	}
+	return version.String()
 }
 
 // uaTransport injects the User-Agent on every request.
@@ -69,7 +82,7 @@ type uaTransport struct{ rt http.RoundTripper }
 func (t uaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r2 := r.Clone(r.Context())
 	if r2.Header.Get("User-Agent") == "" {
-		r2.Header.Set("User-Agent", userAgent)
+		r2.Header.Set("User-Agent", UserAgent())
 	}
 	return t.rt.RoundTrip(r2)
 }
