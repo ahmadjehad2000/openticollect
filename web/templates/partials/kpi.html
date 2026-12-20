@@ -1,8 +1,20 @@
 {{define "kpi"}}
-<div class="kpi-grid">
-<div class="kpi"><div class="kpi-label">Total findings</div><div class="kpi-value">{{.TotalFindings}}</div></div>
-<div class="kpi"><div class="kpi-label">Last 24h</div><div class="kpi-value">{{.Last24h}}</div></div>
-<div class="kpi"><div class="kpi-label">Active sources</div><div class="kpi-value">{{.ActiveSources}}</div></div>
-<div class="kpi"><div class="kpi-label">Watchlist size</div><div class="kpi-value">{{.WatchlistSize}}</div></div>
+<div class="stats">
+<a class="stat{{if .OpenCritical}} stat-alert{{end}}" href="/findings?severity=critical&amp;sort=risk">
+<span class="stat-value">{{.OpenCritical}}</span>
+<span class="stat-label">Critical findings awaiting triage</span>
+</a>
+<a class="stat" href="/findings">
+<span class="stat-value">{{.Last24h}}</span>
+<span class="stat-label">New in the last 24 hours</span>
+</a>
+<a class="stat" href="/sources">
+<span class="stat-value">{{.HealthySources}}<span class="stat-of">/{{.ActiveSources}}</span></span>
+<span class="stat-label">Active sources healthy</span>
+</a>
+<a class="stat" href="/keywords">
+<span class="stat-value">{{.WatchlistSize}}</span>
+<span class="stat-label">Watchlist entries, {{.TotalFindings}} findings so far</span>
+</a>
 </div>
 {{end}}

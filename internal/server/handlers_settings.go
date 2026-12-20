@@ -30,21 +30,21 @@ var settingGroups = []struct {
 	Fields []settingField
 }{
 	{"Core", []settingField{
-		{Env: "LOG_LEVEL", Label: "Log level", Kind: "select", Options: []string{"debug", "info", "warn", "error"}},
+		{Env: "LOG_LEVEL", Label: "Log level", Kind: "select", Options: []string{"debug", "info", "warn", "error"}, Default: "info"},
 		{Env: "BASIC_AUTH_USER", Label: "Basic auth user", Kind: "text"},
 		{Env: "BASIC_AUTH_PASS", Label: "Basic auth password", Kind: "text", Secret: true},
 	}},
 	{"Notifiers", []settingField{
 		{Env: "WEBHOOK_URL", Label: "Webhook URL", Kind: "text"},
 		{Env: "WEBHOOK_SECRET", Label: "Webhook secret", Kind: "text", Secret: true},
-		{Env: "WEBHOOK_MIN_SEVERITY", Label: "Webhook min severity", Kind: "select", Options: []string{"info", "warn", "critical"}},
+		{Env: "WEBHOOK_MIN_SEVERITY", Label: "Webhook min severity", Kind: "select", Options: []string{"info", "warn", "critical"}, Default: "warn"},
 		{Env: "SMTP_HOST", Label: "SMTP host", Kind: "text"},
 		{Env: "SMTP_PORT", Label: "SMTP port", Kind: "text"},
 		{Env: "SMTP_USER", Label: "SMTP user", Kind: "text"},
 		{Env: "SMTP_PASS", Label: "SMTP password", Kind: "text", Secret: true},
 		{Env: "SMTP_FROM", Label: "SMTP from", Kind: "text"},
 		{Env: "SMTP_TO", Label: "SMTP recipients", Kind: "text"},
-		{Env: "EMAIL_MIN_SEVERITY", Label: "Email min severity", Kind: "select", Options: []string{"info", "warn", "critical"}},
+		{Env: "EMAIL_MIN_SEVERITY", Label: "Email min severity", Kind: "select", Options: []string{"info", "warn", "critical"}, Default: "critical"},
 	}},
 	{"Collector API keys", []settingField{
 		{Env: "OTX_API_KEY", Label: "AlienVault OTX", Kind: "text", Secret: true},

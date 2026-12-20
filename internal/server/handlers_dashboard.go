@@ -16,10 +16,12 @@ type dashboardData struct {
 }
 
 type kpiData struct {
-	TotalFindings int
-	Last24h       int
-	ActiveSources int
-	WatchlistSize int
+	TotalFindings  int
+	OpenCritical   int // critical findings awaiting triage
+	Last24h        int
+	ActiveSources  int
+	HealthySources int // active sources whose latest run succeeded
+	WatchlistSize  int
 }
 
 type activityItem struct {
@@ -45,6 +47,11 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	if kws, err := s.store.ListKeywords(); err == nil {
 		d.KPIs.WatchlistSize = len(kws)
 	}
+	if _, n, err := s.store.ListFindings(store.FindingFilter{
+		Severity: "critical", Statuses: []string{"new"}, Limit: 1,
+	}); err == nil {
+		d.KPIs.OpenCritical = n
+	}
 	if recent, _, err := s.store.ListFindings(store.FindingFilter{
 		Statuses: []string{"new"}, Limit: 25,
 	}); err == nil {
@@ -54,7 +61,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	for _, c := range s.cols {
 		item := activityItem{Name: c.Name()}
 		enabled, _ := s.store.SourceEnabled(c.Name())
-		if c.Enabled(s.cfg) && enabled {
+		active := c.Enabled(s.cfg) && enabled
+		if active {
 			d.KPIs.ActiveSources++
 		}
 		if run, err := s.store.LatestRun(c.Name()); err == nil && run != nil {
@@ -63,6 +71,9 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 			item.LastRun = run.FinishedAt
 			if item.LastRun == nil {
 				item.LastRun = &run.StartedAt
+			}
+			if active && run.OK {
+				d.KPIs.HealthySources++
 			}
 		}
 		d.Activity = append(d.Activity, item)
@@ -73,6 +84,6 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renderDashboard(w http.ResponseWriter, d dashboardData) {
 	s.render(w, "dashboard", pageData{
 		Nav: "", Title: "Dashboard", Heading: "Dashboard",
-		Description: "Overview of collection activity.", Data: d,
+		Description: "What needs attention now, and how collection is running.", Data: d,
 	})
 }

@@ -1,45 +1,32 @@
 {{define "content"}}
 {{with .Data}}
 {{if .Err}}<div class="error-banner">{{.Err}}</div>{{end}}
-
-<div class="found-at">
-{{icon "alert"}}
-<div>
-<div class="found-label">Smart correlation — default engine, always on</div>
-<div class="muted">
-Raises a correlated alert when a keyword is corroborated by 2 or more distinct
-sources within 24h, or when 5 or more findings for one keyword indicate an
-activity burst. Correlated alerts appear in Findings under source
-<code>correlation</code>.
-</div>
-</div>
+<div class="callout">
+{{icon "correlation"}}
+<p>The built-in engine always runs. It raises an alert when a keyword shows up in two or more sources within 24 hours, or in five or more findings at once. Alerts appear in Findings with the source <code>correlation</code>. Add a rule below to set your own thresholds.</p>
 </div>
 
 <h2>Custom rules</h2>
-<form class="form-row" hx-post="/correlation" hx-target="#rule-error" hx-swap="innerHTML">
-<input type="text" name="name" placeholder="rule name" required>
-<input type="text" name="keyword" placeholder="keyword (blank = any)">
-<input type="number" name="min_sources" value="2" min="1" title="min distinct sources">
-<input type="number" name="min_count" value="3" min="1" title="min findings">
-<input type="number" name="window_minutes" value="1440" min="1" title="window (minutes)">
-<select name="severity">
-<option value="info">info</option>
-<option value="warn" selected>warn</option>
-<option value="critical">critical</option>
-</select>
+<form class="card add-form" hx-post="/correlation" hx-target="#rule-error" hx-swap="innerHTML">
+<div class="field grow"><label for="r-name">Rule name</label><input id="r-name" type="text" name="name" placeholder="Brand under active attack" required></div>
+<div class="field grow"><label for="r-kw">Keyword</label><input id="r-kw" type="text" name="keyword" placeholder="Any keyword"></div>
+<div class="field narrow"><label for="r-src">Minimum sources</label><input id="r-src" type="number" name="min_sources" value="2" min="1"></div>
+<div class="field narrow"><label for="r-cnt">Minimum findings</label><input id="r-cnt" type="number" name="min_count" value="3" min="1"></div>
+<div class="field narrow"><label for="r-win">Window, minutes</label><input id="r-win" type="number" name="window_minutes" value="1440" min="1"></div>
+<div class="field"><label for="r-sev">Severity</label><select id="r-sev" name="severity"><option value="info">Info</option><option value="warn" selected>Warn</option><option value="critical">Critical</option></select></div>
 <button class="btn btn-primary" type="submit">Add rule</button>
 </form>
 <div id="rule-error"></div>
 
-<div class="table-wrap">
+<div class="table-wrap scroll-x">
 <table class="data-table">
 <thead><tr>
-<th>Rule</th><th>Keyword</th><th>Min sources</th><th>Min count</th>
-<th>Window</th><th>Severity</th><th>Enabled</th><th></th>
+<th>Rule</th><th>Keyword</th><th class="num">Sources</th><th class="num">Findings</th>
+<th class="num">Window</th><th>Severity</th><th>Enabled</th><th></th>
 </tr></thead>
 <tbody id="rule-rows">
 {{if .Rules}}{{range .Rules}}{{template "rule_row" .}}{{end}}{{else}}
-<tr><td colspan="8"><div class="empty">No custom rules. The smart engine still runs by default.</div></td></tr>
+<tr><td colspan="8"><div class="empty"><strong>No custom rules yet.</strong><span>The built-in engine is still correlating every keyword.</span></div></td></tr>
 {{end}}
 </tbody>
 </table>

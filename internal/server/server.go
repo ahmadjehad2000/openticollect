@@ -48,6 +48,7 @@ type pageData struct {
 	Description string
 	Nav         string // active nav item id
 	Auth        bool   // basic auth configured
+	NewCount    int    // findings awaiting triage, shown in the sidebar
 	Data        any
 }
 
@@ -100,6 +101,8 @@ func (s *Server) funcMap() template.FuncMap {
 		"mask":          config.Mask,
 		"logLevelClass": logLevelClass,
 		"riskBand":      risk.Band,
+		"ago":           ago,
+		"agoPtr":        agoPtr,
 	}
 }
 
@@ -107,6 +110,11 @@ func (s *Server) funcMap() template.FuncMap {
 // error never produces a partially-written response.
 func (s *Server) render(w http.ResponseWriter, page string, d pageData) {
 	d.Auth = s.cfg.BasicAuthUser != "" && s.cfg.BasicAuthPass != ""
+	if _, n, err := s.store.ListFindings(store.FindingFilter{
+		Statuses: []string{"new"}, Limit: 1,
+	}); err == nil {
+		d.NewCount = n
+	}
 	tmpl, ok := s.pages[page]
 	if !ok {
 		s.log.Error("server: unknown page", "page", page)
@@ -190,12 +198,55 @@ func (s *Server) routes() {
 	s.mux = securityHeaders(recoverPanic(s.log, requestLog(s.log, guard)))
 }
 
+// truncate shortens s to at most n characters (runes, not bytes, so
+// non-Latin text is never cut mid-character).
 func truncate(s string, n int) string {
 	s = strings.TrimSpace(s)
-	if len(s) <= n {
+	r := []rune(s)
+	if len(r) <= n {
 		return s
 	}
-	return s[:n] + "…"
+	return strings.TrimSpace(string(r[:n])) + "…"
+}
+
+// ago renders t relative to now: "just now", "5 min ago", "in 3 h".
+// Older than a week falls back to the date.
+func ago(t time.Time) string {
+	if t.IsZero() {
+		return "—"
+	}
+	d := time.Since(t)
+	future := d < 0
+	if future {
+		d = -d
+	}
+	var s string
+	switch {
+	case d < time.Minute:
+		if future {
+			return "in under a minute"
+		}
+		return "just now"
+	case d < time.Hour:
+		s = fmt.Sprintf("%d min", int(d.Minutes()))
+	case d < 48*time.Hour:
+		s = fmt.Sprintf("%d h", int(d.Hours()))
+	case d < 7*24*time.Hour:
+		s = fmt.Sprintf("%d d", int(d.Hours()/24))
+	default:
+		return t.UTC().Format("2006-01-02")
+	}
+	if future {
+		return "in " + s
+	}
+	return s + " ago"
+}
+
+func agoPtr(t *time.Time) string {
+	if t == nil {
+		return "—"
+	}
+	return ago(*t)
 }
 
 func sevClass(severity string) string { return "badge-" + severity }

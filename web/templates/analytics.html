@@ -1,25 +1,29 @@
 {{define "content"}}
 {{with .Data}}
 {{if .Err}}<div class="error-banner">{{.Err}}</div>{{end}}
-{{template "analytics_chart" .Daily}}
+<div class="chart-grid">
+<div class="wide">{{template "analytics_chart" .Daily}}</div>
 {{template "analytics_chart" .BySource}}
 {{template "analytics_chart" .ByKind}}
+</div>
 {{end}}
 {{end}}
 
 {{define "analytics_chart"}}
-<section class="chart-card">
+<section class="card chart-card">
 <h2>{{.Title}}</h2>
 {{if .Bars}}
-<svg class="bar-chart" width="640" height="{{.Height}}" role="img" aria-label="{{.Title}}">
+<ul class="bars" aria-label="{{.Title}}">
 {{range .Bars}}
-<text x="0" y="{{.TextY}}" class="bar-label">{{.Label}}</text>
-<rect x="150" y="{{.Y}}" width="{{.W}}" height="16" rx="2" class="bar-rect"></rect>
-<text x="{{.W}}" y="{{.TextY}}" dx="156" class="bar-value">{{.Count}}</text>
+<li>
+<span class="bar-label" title="{{.Label}}">{{.Label}}</span>
+<svg class="bar" aria-hidden="true"><rect class="bar-rect" x="0" y="0" width="{{.Pct}}%" height="12" rx="3"></rect></svg>
+<span class="bar-value">{{.Count}}</span>
+</li>
 {{end}}
-</svg>
+</ul>
 {{else}}
-<div class="empty">{{.Empty}}</div>
+<div class="empty"><span>{{.Empty}}</span></div>
 {{end}}
 </section>
 {{end}}

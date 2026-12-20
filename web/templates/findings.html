@@ -1,43 +1,62 @@
+{{define "actions"}}
+{{with .Data}}
+<button class="btn" type="button" title="Reload this view"
+hx-get="{{.RefreshURL}}" hx-target="#main" hx-select="#main" hx-swap="outerHTML">{{icon "refresh"}} Refresh</button>
+<a class="btn{{if .Poll}} on{{end}}" href="{{.PollURL}}"
+title="{{if .Poll}}Reloading every 30 seconds{{else}}Reload this view every 30 seconds{{end}}">
+<span class="live-dot{{if .Poll}} live{{end}}" aria-hidden="true"></span>{{if .Poll}}Live{{else}}Go live{{end}}</a>
+{{end}}
+{{end}}
+
 {{define "content"}}
 {{with .Data}}
 {{if .Err}}<div class="error-banner">{{.Err}}</div>{{end}}
-<form class="filter-bar" method="get" action="{{.BasePath}}">
-<input type="search" name="q" placeholder="Search keyword or excerpt" value="{{.Filter.Search}}">
-<select name="severity">
-<option value="">All severities</option>
-<option value="info"{{if eq .Filter.Severity "info"}} selected{{end}}>info</option>
-<option value="warn"{{if eq .Filter.Severity "warn"}} selected{{end}}>warn</option>
-<option value="critical"{{if eq .Filter.Severity "critical"}} selected{{end}}>critical</option>
-</select>
-<select name="sort" title="Sort order">
+<form class="toolbar" method="get" action="{{.BasePath}}" data-autosubmit>
+<label class="search">
+{{icon "search"}}
+<input type="search" name="q" placeholder="Search keyword or excerpt" value="{{.Filter.Search}}" aria-label="Search findings">
+</label>
+<fieldset class="segmented" aria-label="Severity">
+<label><input type="radio" name="severity" value=""{{if eq .Filter.Severity ""}} checked{{end}}><span>All</span></label>
+<label><input type="radio" name="severity" value="critical"{{if eq .Filter.Severity "critical"}} checked{{end}}><span class="seg-crit">Critical</span></label>
+<label><input type="radio" name="severity" value="warn"{{if eq .Filter.Severity "warn"}} checked{{end}}><span class="seg-warn">Warn</span></label>
+<label><input type="radio" name="severity" value="info"{{if eq .Filter.Severity "info"}} checked{{end}}><span class="seg-info">Info</span></label>
+</fieldset>
+<select name="sort" aria-label="Sort order">
 <option value=""{{if ne .Filter.Sort "risk"}} selected{{end}}>Newest first</option>
 <option value="risk"{{if eq .Filter.Sort "risk"}} selected{{end}}>Highest risk first</option>
 </select>
-<select name="minrisk" title="Minimum risk score">
+<select name="minrisk" aria-label="Minimum risk">
 <option value="0"{{if eq .Filter.MinRisk 0}} selected{{end}}>Any risk</option>
-<option value="40"{{if eq .Filter.MinRisk 40}} selected{{end}}>Risk &ge; 40</option>
-<option value="70"{{if eq .Filter.MinRisk 70}} selected{{end}}>Risk &ge; 70</option>
+<option value="40"{{if eq .Filter.MinRisk 40}} selected{{end}}>Risk 40 and up</option>
+<option value="70"{{if eq .Filter.MinRisk 70}} selected{{end}}>Risk 70 and up</option>
 </select>
+<details class="popover">
+<summary class="btn">{{icon "filter"}} {{if .SourcesOn}}{{.SourcesOn}} source{{if ne .SourcesOn 1}}s{{end}}{{else}}All sources{{end}}</summary>
+<div class="popover-body">
+<div class="check-grid">
 {{range .Sources}}
 <label><input type="checkbox" name="source" value="{{.Name}}"{{if .Checked}} checked{{end}}> {{.Name}}</label>
 {{end}}
+</div>
+<div class="popover-foot">
+<a class="btn btn-ghost btn-sm" href="{{.BasePath}}">Clear filters</a>
+<button class="btn btn-primary btn-sm" type="submit">Apply</button>
+</div>
+</div>
+</details>
 {{if .Poll}}<input type="hidden" name="poll" value="on">{{end}}
-<button class="btn btn-primary" type="submit">Filter</button>
-<button class="btn" type="button" title="Reload the current view"
-hx-get="{{.RefreshURL}}" hx-target="#main" hx-select="#main" hx-swap="outerHTML">{{icon "refresh"}} Refresh</button>
-<button class="btn{{if .Poll}} on{{end}}" type="button"
-title="{{if .Poll}}Auto-refresh is on (every 30s){{else}}Auto-refresh every 30s{{end}}"
-hx-get="{{.PollURL}}" hx-target="#main" hx-select="#main" hx-swap="outerHTML">{{icon "refresh"}} Auto-refresh: {{if .Poll}}on{{else}}off{{end}}</button>
+<noscript><button class="btn btn-primary" type="submit">Apply</button></noscript>
 </form>
 {{if .Poll}}
 <span class="poll-tick" hx-get="{{.RefreshURL}}" hx-trigger="every 30s"
 hx-target="#main" hx-select="#main" hx-swap="outerHTML"></span>
 {{end}}
 {{template "findings_table" .Findings}}
-<div id="finding-panel"></div>
+<div id="finding-panel" class="drawer"></div>
 <div class="pagination">
 {{if .HasPrev}}<a class="btn btn-sm" href="{{.PrevURL}}">Previous</a>{{end}}
-<span class="muted">Page {{.Page}} of {{.TotalPages}} · {{.Total}} total</span>
+<span>Page {{.Page}} of {{.TotalPages}}, {{.Total}} finding{{if ne .Total 1}}s{{end}}</span>
 {{if .HasNext}}<a class="btn btn-sm" href="{{.NextURL}}">Next</a>{{end}}
 </div>
 {{end}}

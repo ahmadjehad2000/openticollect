@@ -1,17 +1,24 @@
 {{define "nav"}}
-<nav class="topbar">
-<div class="container topbar-inner">
-<a class="brand" href="/">open<span class="brand-accent">ti</span>collect</a>
-<div class="navlinks">
-<a href="/findings"{{if eq .Nav "findings"}} class="active"{{end}}>Findings</a>
-<a href="/archive"{{if eq .Nav "archive"}} class="active"{{end}}>Archive</a>
-<a href="/correlation"{{if eq .Nav "correlation"}} class="active"{{end}}>Correlation</a>
-<a href="/analytics"{{if eq .Nav "analytics"}} class="active"{{end}}>Analytics</a>
-<a href="/sources"{{if eq .Nav "sources"}} class="active"{{end}}>Sources</a>
-<a href="/keywords"{{if eq .Nav "keywords"}} class="active"{{end}}>Keywords</a>
-<a href="/settings"{{if eq .Nav "settings"}} class="active"{{end}}>Settings</a>
-<a href="/logs"{{if eq .Nav "logs"}} class="active"{{end}}>Logs</a>
+<aside class="sidebar">
+<div class="sidebar-top">
+<a class="brand" href="/" aria-label="openTIcollect home">open<span class="brand-accent">ti</span>collect</a>
+<label class="menu-button" for="nav-toggle" aria-label="Open menu">{{icon "menu"}}</label>
 </div>
-</div>
+<input type="checkbox" id="nav-toggle" class="nav-toggle" aria-hidden="true" tabindex="-1">
+<nav class="nav" aria-label="Main">
+<p class="nav-group">Triage</p>
+<a href="/"{{if eq .Nav ""}} class="active" aria-current="page"{{end}}>{{icon "dashboard"}}<span>Dashboard</span></a>
+<a href="/findings"{{if eq .Nav "findings"}} class="active" aria-current="page"{{end}}>{{icon "findings"}}<span>Findings</span>{{if .NewCount}}<span class="nav-count" title="{{.NewCount}} new findings awaiting triage">{{.NewCount}}</span>{{end}}</a>
+<a href="/archive"{{if eq .Nav "archive"}} class="active" aria-current="page"{{end}}>{{icon "archive"}}<span>Archive</span></a>
+<a href="/correlation"{{if eq .Nav "correlation"}} class="active" aria-current="page"{{end}}>{{icon "correlation"}}<span>Correlation</span></a>
+<p class="nav-group">Insight</p>
+<a href="/analytics"{{if eq .Nav "analytics"}} class="active" aria-current="page"{{end}}>{{icon "analytics"}}<span>Analytics</span></a>
+<p class="nav-group">Collection</p>
+<a href="/sources"{{if eq .Nav "sources"}} class="active" aria-current="page"{{end}}>{{icon "sources"}}<span>Sources</span></a>
+<a href="/keywords"{{if eq .Nav "keywords"}} class="active" aria-current="page"{{end}}>{{icon "keywords"}}<span>Keywords</span></a>
+<p class="nav-group">System</p>
+<a href="/settings"{{if eq .Nav "settings"}} class="active" aria-current="page"{{end}}>{{icon "settings"}}<span>Settings</span></a>
+<a href="/logs"{{if eq .Nav "logs"}} class="active" aria-current="page"{{end}}>{{icon "logs"}}<span>Logs</span></a>
 </nav>
+</aside>
 {{end}}

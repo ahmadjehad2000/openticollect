@@ -60,8 +60,8 @@ front-end build, and no API key to start.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/finding-detail.png" alt="Finding detail: leaked credentials from stealer logs, masked, with extracted indicators and a risk score"><br><sub><b>Finding detail.</b> Stealer-log credentials are masked; indicators are extracted and the risk score is explained.</sub></td>
-    <td width="50%"><img src="docs/screenshots/dashboard.png" alt="Dashboard with KPIs and the most recent findings"><br><sub><b>Dashboard.</b> KPIs and the latest findings, highest severity highlighted.</sub></td>
+    <td width="50%"><img src="docs/screenshots/finding-detail.png" alt="Finding detail: leaked credentials from stealer logs, masked, with extracted indicators and a risk score"><br><sub><b>Triage drawer.</b> Opens beside the list without losing your place: risk, masked credentials, indicators, and one-click review.</sub></td>
+    <td width="50%"><img src="docs/screenshots/dashboard.png" alt="Dashboard with KPIs and the most recent findings"><br><sub><b>Dashboard.</b> Critical findings awaiting triage, source health, and what came in today.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/sources-crawlers.png" alt="Sources page showing the crawler collectors with health and last run"><br><sub><b>Sources.</b> Each crawler's status, health over recent runs, and an on-demand test.</sub></td>
@@ -287,6 +287,12 @@ sources, minimum count, time window, and resulting severity.
 | Keywords | your watchlist: literal or regex, each with a severity |
 | Settings | the configuration in effect, with secrets masked, editable in place |
 | Logs | recent application logs |
+
+Navigation and triage happen in place, without full page reloads. Open a
+finding and it slides in beside the list; mark it reviewed and it leaves the
+list with a confirmation. On the Findings page, `j` and `k` move between
+findings, `Enter` opens one, and `Esc` closes it. Select several rows to act
+on them together.
 
 The pages are rendered on the server under a strict Content-Security-Policy:
 no inline scripts or styles and no third-party requests. Set
