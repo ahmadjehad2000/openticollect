@@ -82,7 +82,45 @@ func (s *Scheduler) Run(ctx context.Context) {
 			s.correlationLoop(ctx)
 		}()
 	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		s.maintenanceLoop(ctx)
+	}()
 	wg.Wait()
+}
+
+// runRetention is how long source run history is kept, for health and
+// success-rate figures.
+const runRetention = 30 * 24 * time.Hour
+
+// maintenanceLoop prunes old data once a day: reviewed and suppressed
+// findings past RETENTION_DAYS (0 keeps them), and run history past 30 days.
+func (s *Scheduler) maintenanceLoop(ctx context.Context) {
+	if !sleep(ctx, jitter(time.Minute)) {
+		return
+	}
+	for {
+		s.prune(time.Now())
+		if !sleep(ctx, 24*time.Hour) {
+			return
+		}
+	}
+}
+
+func (s *Scheduler) prune(now time.Time) {
+	var findingsBefore time.Time
+	if s.cfg.RetentionDays > 0 {
+		findingsBefore = now.Add(-time.Duration(s.cfg.RetentionDays) * 24 * time.Hour)
+	}
+	res, err := s.store.Prune(findingsBefore, now.Add(-runRetention))
+	if err != nil {
+		s.log.Error("scheduler: retention failed", "err", err)
+		return
+	}
+	s.log.Info("scheduler: retention applied", "retention_days", s.cfg.RetentionDays,
+		"findings", res.Findings, "indicators", res.Indicators, "events", res.Events,
+		"runs", res.Runs, "vacuumed", res.Vacuumed)
 }
 
 // correlationLoop re-evaluates correlation on a fixed interval so that rules

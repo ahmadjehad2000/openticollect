@@ -2,6 +2,7 @@
 {{with .Data}}
 <button class="btn" type="button" title="Reload this view"
 hx-get="{{.RefreshURL}}" hx-target="#main" hx-select="#main" hx-swap="outerHTML">{{icon "refresh"}} Refresh</button>
+<a class="btn btn-ghost" href="{{.CSVURL}}" hx-boost="false" download title="Download this view, with its filters, as CSV">Export CSV</a>
 {{end}}
 {{end}}
 

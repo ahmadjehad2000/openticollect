@@ -78,6 +78,7 @@ type Config struct {
 	EnableDomainWatch bool     // DNS change, takeover and expiry watch on owned domains
 	LookalikeMax      int      // max permutations checked per watched domain
 	LookalikeWorkers  int      // parallel DNS lookups for the lookalike hunt
+	RetentionDays     int      // days to keep reviewed/suppressed findings; 0 keeps all
 	LookalikeTLDs     []string // extra TLDs tried for each watched domain
 	DNSResolver       string   // "system" | "doh"
 	GitHubToken       string   // GitHub code search for leaked secrets
@@ -204,6 +205,7 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 		{"TOR_CONCURRENCY", 6, 1, &cfg.TorConcurrency},
 		{"LOOKALIKE_MAX", 800, 10, &cfg.LookalikeMax},
 		{"LOOKALIKE_WORKERS", 64, 1, &cfg.LookalikeWorkers},
+		{"RETENTION_DAYS", 180, 0, &cfg.RetentionDays},
 	}
 	for _, it := range ints {
 		n, err := strconv.Atoi(str(it.key, strconv.Itoa(it.def)))

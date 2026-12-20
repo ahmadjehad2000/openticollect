@@ -179,6 +179,13 @@ flowchart LR
 cp .env.backup .env
 ```
 
+The container runs as an unprivileged user (uid 10001), so give it the data
+directory (Docker Desktop on macOS and Windows does not need this):
+
+```bash
+mkdir -p data && sudo chown 10001:10001 data
+```
+
 ```bash
 docker compose --profile tor up -d
 ```
@@ -343,6 +350,7 @@ Set `API_KEY` to turn on `/api/*`, authenticated with
 | Endpoint | Returns |
 |---|---|
 | `GET /api/findings` | findings as JSON; filter by source, severity, status, `min_risk` |
+| `GET /api/findings.csv` | the same filters as `/api/findings`, as CSV (up to 50,000 rows) |
 | `GET /api/findings/{id}` | one finding with its extracted indicators |
 | `GET /api/indicators` | extracted indicators; filter by kind or value |
 | `GET /api/stix` | a STIX 2.1 bundle of indicators, for SIEM or threat-intel platform ingestion |
@@ -375,6 +383,19 @@ the same indicator (an IP, a hash, a domain) appears across sources. Custom
 rules on the **Correlation** page set exact thresholds: keyword, minimum
 sources, minimum count, time window, and resulting severity.
 
+### Export, backup and retention
+
+- **Export CSV** on Findings and Archive downloads the view you are looking
+  at, with its filters. Cells that a spreadsheet would run as a formula are
+  neutralised.
+- **Settings → Backup and restore** downloads your keywords, domains,
+  correlation and suppression rules, and non-secret settings as JSON, and
+  merges such a file back in (nothing is deleted). Findings, passwords, keys
+  and tokens are never in a backup.
+- **Retention** runs once a day: reviewed and suppressed findings older than
+  `RETENTION_DAYS` (180 by default) are deleted with their indicators and
+  history, and the database is compacted after large deletions.
+
 ## Configuration
 
 Everything is set by environment variables loaded from `.env`. The commented
@@ -391,6 +412,7 @@ changed live on the **Settings** page. The ones you are most likely to set:
 | `DARKWEB_MAX_PAGES`, `DARKWEB_DEPTH`, `TOR_CONCURRENCY` | crawl budget, link depth, parallel fetches (300 / 2 / 6) |
 | `GITHUB_TOKEN` | enables GitHub leak search |
 | `LOOKALIKE_MAX`, `LOOKALIKE_TLDS` | typosquat candidates per domain and the TLDs to try |
+| `RETENTION_DAYS` | days to keep reviewed and suppressed findings (default 180; `0` keeps everything). Active findings are never removed; run history is kept 30 days |
 | `LOOKALIKE_WORKERS` | parallel DNS lookups for the typosquat hunt (default 64, at most 256) |
 | `ENABLE_DOMAINWATCH` | DNS change, subdomain takeover and expiry watch on your own domains (default `true`) |
 | `WEBHOOK_URL`, `WEBHOOK_SECRET`, `SMTP_*` | alerts |

@@ -58,6 +58,12 @@ func run(logs *logbuf.Buffer) error {
 
 	st, err := store.Open(cfg.DatabasePath)
 	if err != nil {
+		if uid := os.Getuid(); uid > 0 {
+			// The usual cause in Docker: a bind-mounted directory owned by
+			// root while the container runs as uid 10001.
+			return fmt.Errorf("store: %w (check that the directory of %s is writable by uid %d)",
+				err, cfg.DatabasePath, uid)
+		}
 		return fmt.Errorf("store: %w", err)
 	}
 	defer st.Close()

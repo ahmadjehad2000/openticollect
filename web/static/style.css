@@ -333,10 +333,16 @@ tr.sev-info td:first-child { box-shadow: inset 3px 0 0 var(--line-2); }
 
 .findings .when { color: var(--ink-dim); white-space: nowrap; }
 .findings .src { white-space: nowrap; }
-.findings .kw { color: var(--ink-dim); white-space: nowrap; }
+.findings .kw { color: var(--ink-dim); max-width: 180px; overflow-wrap: anywhere; }
 .findings .excerpt { color: var(--ink); min-width: 260px; }
 .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .findings .sev-cell { white-space: nowrap; }
+/* In the Archive the status sits under the severity, not beside it. */
+.findings .sev-cell .status { display: block; width: fit-content; margin-top: 4px; }
+@media (max-width: 1200px) {
+  .findings .excerpt { min-width: 180px; overflow-wrap: anywhere; }
+  .findings .kw { max-width: 120px; }
+}
 
 .logs .detail { color: var(--ink-dim); font-size: var(--t-xs); word-break: break-word; }
 
@@ -530,7 +536,9 @@ pre.raw-json { margin: 10px 0 0; padding: 12px; border: 1px solid var(--line); b
 .bulk-add label, .csv-import label { color: var(--ink-dim); }
 .bulk-add .btn { align-self: flex-start; }
 .csv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-#bulk-result:not(:empty) { margin-top: 12px; }
+#bulk-result:not(:empty), #backup-result:not(:empty) { margin-top: 12px; }
+.backup-row { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.backup-row .csv-import { margin-top: 10px; }
 .add-form .full { flex-basis: 100%; margin: 0; }
 
 /* ---------- sources ---------- */
@@ -564,7 +572,8 @@ pre.raw-json { margin: 10px 0 0; padding: 12px; border: 1px solid var(--line); b
 .setting-switch { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; cursor: pointer; }
 .setting-switch .setting-env { flex-basis: 100%; order: 3; }
 .secret-field { display: flex; align-items: center; gap: 8px; }
-.secret-field input { flex: 1; }
+.secret-field input[type="password"] { flex: 1; }
+.clear-secret { display: inline-flex; align-items: center; gap: 5px; font-size: var(--t-xs); color: var(--ink-dim); white-space: nowrap; }
 .save-bar {
   position: sticky; bottom: 16px; z-index: 20;
   display: flex; align-items: center; justify-content: space-between; gap: 16px;

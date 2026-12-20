@@ -180,6 +180,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /pulse", s.handlePulse)
 	mux.HandleFunc("GET /{$}", s.handleDashboard)
 	mux.HandleFunc("GET /findings", s.handleFindings)
+	mux.HandleFunc("GET /findings.csv", s.handleFindingsCSV)
 	mux.HandleFunc("GET /archive", s.handleArchive)
 	mux.HandleFunc("POST /findings/bulk", s.handleFindingsBulk)
 	mux.HandleFunc("GET /findings/{id}", s.handleFindingDetail)
@@ -210,10 +211,13 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /settings", s.handleSettingsSave)
 	mux.HandleFunc("POST /settings/test-webhook", s.handleTestWebhook)
 	mux.HandleFunc("POST /settings/test-email", s.handleTestEmail)
+	mux.HandleFunc("GET /backup.json", s.handleBackupExport)
+	mux.HandleFunc("POST /backup", s.handleBackupImport)
 
 	// JSON read API — bearer-token guarded, bypasses HTML basic-auth.
 	apiMux := http.NewServeMux()
 	apiMux.HandleFunc("GET /api/findings", s.handleAPIFindings)
+	apiMux.HandleFunc("GET /api/findings.csv", s.handleAPIFindingsCSV)
 	apiMux.HandleFunc("GET /api/findings/{id}", s.handleAPIFindingDetail)
 	apiMux.HandleFunc("GET /api/indicators", s.handleAPIIndicators)
 	apiMux.HandleFunc("GET /api/stix", s.handleAPISTIX)

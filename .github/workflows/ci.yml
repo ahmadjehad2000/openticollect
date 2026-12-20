@@ -68,3 +68,35 @@ jobs:
           if ($starts -lt 2) { Get-Content smoke.log; throw "expected 2 starts, saw $starts" }
           Stop-Process -Id $p.Id
           Write-Output "restart OK: pid $($p.Id) served before and after the save"
+
+  docker:
+    name: docker images
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: build app image
+        run: docker build --build-arg VERSION=ci -t openticollect:ci .
+
+      # The image must run unprivileged, write its database to a bind mount
+      # owned by uid 10001, and report healthy through its HEALTHCHECK.
+      - name: app image runs as uid 10001 and turns healthy
+        run: |
+          mkdir -p data && sudo chown 10001:10001 data
+          docker run -d --name otc -v "$PWD/data:/data" openticollect:ci
+          for i in $(seq 1 40); do
+            s=$(docker inspect -f '{{.State.Health.Status}}' otc)
+            [ "$s" = healthy ] && break
+            sleep 2
+          done
+          docker logs otc
+          [ "$(docker inspect -f '{{.State.Health.Status}}' otc)" = healthy ] || { echo "not healthy"; exit 1; }
+          uid=$(docker exec otc id -u)
+          [ "$uid" = 10001 ] || { echo "runs as uid $uid"; exit 1; }
+          ls data | grep -q "^openticollect.db" || { echo "database not written to the volume"; exit 1; }
+          echo "OK: uid $uid, healthy, database in the volume"
+
+      - name: tor image builds and runs
+        run: |
+          docker build -t openticollect-tor:ci docker/tor
+          docker run --rm openticollect-tor:ci --version

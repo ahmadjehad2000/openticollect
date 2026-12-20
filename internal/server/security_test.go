@@ -149,3 +149,37 @@ func TestKeywordValidation(t *testing.T) {
 		t.Errorf("toggle: %d %.120s", resp.StatusCode, body)
 	}
 }
+
+func TestSecretClearAndAddressValidation(t *testing.T) {
+	e := newTestEnv(t, nil)
+	e.store.PutSetting("WEBHOOK_SECRET", "s3cret-value")
+	e.store.PutSetting("SMTP_PASS", "mail-pass")
+
+	// Blank keeps, Clear empties, and only the ticked secret is touched.
+	e.do(t, "POST", "/settings", url.Values{"WEBHOOK_SECRET": {""}, "SMTP_PASS": {""}, "SMTP_PASS__clear": {"1"}})
+	all, _ := e.store.AllSettings()
+	if all["WEBHOOK_SECRET"] != "s3cret-value" || all["SMTP_PASS"] != "" {
+		t.Fatalf("after save: WEBHOOK_SECRET=%q SMTP_PASS=%q", all["WEBHOOK_SECRET"], all["SMTP_PASS"])
+	}
+	if _, ok := all["SMTP_PASS"]; !ok {
+		t.Fatal("a cleared secret must be stored empty, so a .env value cannot come back")
+	}
+
+	for field, bad := range map[string]string{
+		"WEBHOOK_URL": "hooks.example.com/otc",
+		"SMTP_TO":     "soc@example.com, not an address",
+		"SMTP_FROM":   "nobody",
+	} {
+		_, body := e.do(t, "POST", "/settings", url.Values{field: {bad}})
+		if !strings.Contains(body, field+":") {
+			t.Errorf("%s=%q was accepted", field, bad)
+		}
+		if all, _ := e.store.AllSettings(); all[field] == bad {
+			t.Errorf("%s=%q was stored", field, bad)
+		}
+	}
+	e.do(t, "POST", "/settings", url.Values{"WEBHOOK_URL": {"https://hooks.example.com/otc"}, "SMTP_TO": {"soc@example.com, Ana <ana@example.com>"}})
+	if all, _ := e.store.AllSettings(); all["WEBHOOK_URL"] != "https://hooks.example.com/otc" || !strings.Contains(all["SMTP_TO"], "ana@example.com") {
+		t.Fatalf("valid values rejected: %v", all)
+	}
+}

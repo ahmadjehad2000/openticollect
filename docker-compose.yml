@@ -13,6 +13,8 @@ services:
       # mapping above decides who can reach it from outside.
       - LISTEN_ADDR=:8080
     volumes:
+      # The container runs as uid 10001; the directory must be writable by it:
+      #   mkdir -p data && sudo chown 10001:10001 data
       - ./data:/data
     restart: unless-stopped
 
@@ -20,6 +22,7 @@ services:
   # Start with: docker compose --profile tor up
   # Then set TOR_PROXY=socks5://tor:9050 in .env
   tor:
-    image: dperson/torproxy
+    build:
+      context: docker/tor
     restart: unless-stopped
     profiles: ["tor"]

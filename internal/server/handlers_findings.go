@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -25,6 +26,7 @@ type findingsData struct {
 	SourcesOn  int    // number of sources selected in the filter
 	BasePath   string // "/findings" or "/archive"
 	RefreshURL string // current view URL, for the refresh button
+	CSVURL     string // CSV export of the current view, without paging
 	Page       int
 	TotalPages int
 	Total      int
@@ -81,6 +83,7 @@ func (s *Server) findingList(w http.ResponseWriter, r *http.Request,
 		Filter:     filterState{Search: filter.Search, Severity: filter.Severity, Sort: filter.Sort, MinRisk: minRisk},
 		BasePath:   base,
 		RefreshURL: r.URL.RequestURI(),
+		CSVURL:     csvExportURL(base, q),
 		Page:       page,
 	}
 	for _, c := range s.cols {
@@ -369,4 +372,73 @@ func contains(ss []string, target string) bool {
 		}
 	}
 	return false
+}
+
+// exportMax bounds one CSV export.
+const exportMax = 50000
+
+// writeFindingsCSV streams findings matching f as CSV. Cells that a
+// spreadsheet would run as a formula are neutralised.
+func (s *Server) writeFindingsCSV(w http.ResponseWriter, f store.FindingFilter) {
+	f.Limit, f.Offset = exportMax, 0
+	findings, _, err := s.store.ListFindings(f)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="openticollect-findings-%s.csv"`,
+		time.Now().UTC().Format("2006-01-02")))
+	cw := csv.NewWriter(w)
+	cw.Write([]string{"id", "created_at", "status", "severity", "risk", "source", "keyword", "source_url", "excerpt"})
+	for _, x := range findings {
+		cw.Write([]string{strconv.FormatInt(x.ID, 10), x.CreatedAt.UTC().Format(time.RFC3339), x.Status,
+			x.Severity, strconv.Itoa(x.RiskScore), x.Source, csvSafe(x.MatchedKeyword),
+			csvSafe(x.SourceURL), csvSafe(x.Excerpt)})
+	}
+	cw.Flush()
+}
+
+// exportStatuses maps the CSV "view" parameter to finding statuses.
+func exportStatuses(view string) []string {
+	switch view {
+	case "archive":
+		return []string{"reviewed", "suppressed"}
+	case "all":
+		return nil
+	default:
+		return []string{"new"}
+	}
+}
+
+// handleFindingsCSV exports the current Findings or Archive view (same
+// filters as the page, without paging).
+func (s *Server) handleFindingsCSV(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	minRisk, _ := strconv.Atoi(q.Get("minrisk"))
+	s.writeFindingsCSV(w, store.FindingFilter{
+		Sources:  q["source"],
+		Severity: q.Get("severity"),
+		Search:   strings.TrimSpace(q.Get("q")),
+		Statuses: exportStatuses(q.Get("view")),
+		MinRisk:  minRisk,
+		Sort:     q.Get("sort"),
+	})
+}
+
+// csvExportURL is the CSV link for the list being shown.
+func csvExportURL(base string, q url.Values) string {
+	v := url.Values{}
+	for k, vals := range q {
+		if k != "page" {
+			v[k] = vals
+		}
+	}
+	if base == "/archive" {
+		v.Set("view", "archive")
+	}
+	if enc := v.Encode(); enc != "" {
+		return "/findings.csv?" + enc
+	}
+	return "/findings.csv"
 }
