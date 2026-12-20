@@ -1,198 +1,235 @@
 <p align="center">
-  <img src="web/static/logo.svg" alt="openTIcollect" width="320">
+  <img src="web/static/logo.svg" alt="openTIcollect" width="360">
 </p>
 
-openTIcollect is a self-hosted threat-intelligence and leak-monitoring tool.
-You give it a watchlist (your domains, brand names, product names, people). It
-crawls paste sites, breach feeds, threat-intel sources, public Telegram
-channels, X, ransomware leak sites, and the dark web for any mention of them;
-watches Certificate Transparency logs and DNS for lookalike domains; searches
-public code for leaked credentials; and tells you when something turns up.
+<h3 align="center">Self-hosted brand, domain, and leak monitoring.</h3>
+<p align="center">It watches the dark web, Telegram, ransomware leak sites, Certificate Transparency logs, DNS, public code, and paste sites, and reports when your name turns up.</p>
 
-It is one static binary with the web UI built in. No CGO, no database server,
-no external services, no front-end build step. Run the binary or the container
-and it works.
+<p align="center">
+  <img alt="Go 1.25+" src="https://img.shields.io/badge/Go-1.25%2B-00ADD8?logo=go&logoColor=white">
+  <img alt="Single static binary" src="https://img.shields.io/badge/binary-static%2C%20CGO--free-2ea44f">
+  <img alt="Docker" src="https://img.shields.io/badge/docker-32%20MB-2496ED?logo=docker&logoColor=white">
+  <img alt="STIX 2.1" src="https://img.shields.io/badge/export-STIX%202.1-6f42c1">
+  <img alt="Collectors" src="https://img.shields.io/badge/collectors-20-orange">
+  <img alt="No API keys required" src="https://img.shields.io/badge/API%20keys-optional-lightgrey">
+</p>
 
-## What it does
+<p align="center">
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#what-it-watches">What it watches</a> ·
+  <a href="#how-the-crawlers-work">Crawlers</a> ·
+  <a href="#domain-protection">Domain protection</a> ·
+  <a href="#integrations">Integrations</a> ·
+  <a href="#configuration">Configuration</a>
+</p>
 
-It runs one loop, continuously:
+---
 
-1. **Collect.** 20 collectors pull from clear-web sources, paste sites, breach
-   catalogs, threat-intel feeds, Telegram, X, ransomware leak sites, CT logs,
-   DNS, GitHub, and the dark web. The crawlers are stateful: they remember
-   where they stopped and what they discovered, so each run reads only what
-   is new and coverage grows over time.
-2. **Match.** Everything fetched is checked against your keyword/regex
-   watchlist. Literal keywords match whole words only and fold Unicode
-   look-alikes, so a Cyrillic-letter spoof of your brand still matches.
-3. **Enrich.** Each match is parsed for indicators (IPs, domains, URLs, emails,
-   file hashes, CVEs, crypto addresses) and leaked credentials, then given a
-   risk score from 0 to 100. A leaked credential that names a watched asset is
-   raised to critical automatically.
-4. **Correlate.** The same keyword, or the same indicator, showing up across
-   several sources is promoted to a higher-confidence alert.
-5. **Notify.** New findings go to a webhook and/or email, gated by severity.
+Give openTIcollect a watchlist: your domains, brand names, product names, and
+executives. It crawls where leaks and impersonation actually happen, matches
+everything against that list, scores each hit, and alerts you. It is one
+static binary with the web console built in. It needs no database server, no
+front-end build, and no API key to start.
 
-Findings are stored in SQLite, shown in the web console, and available over a
-read API (JSON and STIX 2.1).
+## Why it's different
 
-## Setup
+- **Stateful crawlers, not page polling.** Every crawler remembers where it
+  stopped. Telegram resumes from the last message ID it read in each channel,
+  so nothing posted between runs is missed. The dark-web crawler remembers
+  every onion service it has seen and works through them over later runs.
+- **Coverage grows by itself.** Telegram channels that your channels forward
+  from are discovered and crawled. Onion links found on one site become seeds
+  for the next run. Live ransomware leak sites are pulled in automatically.
+- **It hunts impersonation, not just mentions.** New TLS certificates
+  carrying your brand, registered typosquats with mail servers, and lookalike
+  sites whose pages name you are flagged before a phishing campaign starts.
+- **Evidence-driven severity.** A parked typosquat is `info`, one with mail
+  servers is `warn`, and one whose page names your brand is `critical`. A
+  leaked credential naming your domain is always `critical`. Every risk score
+  from 0 to 100 can be traced to the signals behind it.
+- **Small and auditable.** About 9k lines of plain Go and six direct
+  dependencies (SQLite, HTML and feed parsers, robots.txt, dotenv, SOCKS): no
+  ML, no LLM, no ORM, and no web framework.
 
-You need Go 1.25 or newer to build it, or just use Docker. There is no database
-to install and no API key required to start.
+## How it works
 
-1. Copy the baseline config. It works as-is, and every option is explained
-   inline:
+```mermaid
+flowchart LR
+    subgraph Sources
+        direction TB
+        TG[Telegram channels]
+        DW[Dark web over Tor]
+        RW[Ransomware leak sites]
+        CT[Certificate Transparency]
+        DNS[DNS typosquats]
+        GH[GitHub code]
+        PS[Pastes, feeds, threat intel]
+    end
+    Sources --> M[Match<br/>whole-word, homoglyph-folded,<br/>literal or regex]
+    M --> E[Enrich<br/>IOCs, leaked credentials,<br/>0-100 risk score]
+    E --> C[Correlate<br/>across sources and indicators]
+    C --> DB[(SQLite)]
+    DB --> UI[Web console]
+    DB --> API[JSON and STIX 2.1 API]
+    C --> N[Webhook and email alerts]
+    DW -. newly found onions .-> DW
+    TG -. forwarded-from channels .-> TG
+```
 
-   ```sh
-   cp .env.backup .env
-   ```
+1. **Collect.** 20 collectors run on independent schedules, with jitter,
+   exponential backoff, and a time budget per source.
+2. **Match.** Literal keywords match whole words only and fold Unicode
+   look-alikes, so a Cyrillic spoof of your brand still matches. Regex
+   keywords are supported.
+3. **Enrich.** Each hit is parsed for indicators (IPs, domains, URLs, emails,
+   hashes, CVEs, crypto addresses) and leaked credentials, which are masked,
+   then scored.
+4. **Correlate.** The same keyword or indicator appearing across sources is
+   promoted to a higher-confidence alert.
+5. **Notify.** New findings go to a signed webhook and/or email, filtered by
+   minimum severity.
 
-2. Start it. Run it directly:
+## Quickstart
 
-   ```sh
-   make run
-   ```
+**Docker** (recommended; the SQLite database persists in `./data`):
 
-   Or run it in Docker. The SQLite database persists in `./data` on the host,
-   so it survives restarts and upgrades:
+```bash
+cp .env.backup .env
+```
 
-   ```sh
-   docker compose up -d                 # app on http://localhost:8080
-   docker compose --profile tor up -d   # also starts a Tor proxy
-   ```
+```bash
+docker compose --profile tor up -d
+```
 
-   The container is a 32 MB Alpine image with a built-in health check. To build
-   it yourself: `docker build -t openticollect .`
+That starts the app on http://localhost:8080 with a Tor proxy alongside it.
+Set `TOR_PROXY=socks5://tor:9050` in `.env` to switch on the dark-web crawl.
+Use `docker compose up -d` to run without Tor.
 
-3. Open http://localhost:8080, go to the **Keywords** page, and add your
-   domains, brand names, and product names. Each keyword is a literal or a
-   regular expression, with its own severity.
+**From source** (Go 1.25+):
 
-4. As collectors run, anything matching your watchlist lands on the
-   **Findings** page, scored and ready to triage.
+```bash
+make run
+```
 
-5. Wire up the optional parts in `.env` when you want them:
+Then open the **Keywords** page and add:
 
-   - **Notifications:** set `WEBHOOK_URL` and/or the `SMTP_*` values.
-   - **Read API:** set `API_KEY` to turn on `/api/*` and the STIX export.
-   - **API-backed collectors:** add `OTX_API_KEY`, `ABUSEIPDB_API_KEY`, and the
-     rest to light those sources up.
-   - **Dark web:** run the Tor sidecar (above) and set
-     `TOR_PROXY=socks5://tor:9050`.
-   - **Domain protection:** add each domain you own (`acme.com`) as a literal
-     keyword. CT watch, lookalike hunting, and GitHub search key off it.
-   - **GitHub leak search:** set `GITHUB_TOKEN`.
+- each **domain you own**, such as `acme.com`. This drives CT watch, typosquat
+  hunting, and GitHub leak search.
+- **brand and product names**, such as `Acme`, `AcmePay`, or `Acme Industries`.
+- anything sensitive enough to warrant a regex, such as an internal hostname
+  pattern or an API key prefix.
 
-Changes to `.env` apply on the next start. Most settings can also be edited
-live on the **Settings** page.
+Findings appear on the **Findings** page as the collectors run, each scored
+and ready to triage.
 
-## Sources
+## What it watches
 
-| Collector | Monitors | API key |
+| Collector | Watches | Key |
 |---|---|---|
-| `otx` | AlienVault OTX subscribed pulses | `OTX_API_KEY` |
-| `abuseipdb` | AbuseIPDB blacklist | `ABUSEIPDB_API_KEY` |
-| `abusech` | abuse.ch URLhaus, ThreatFox, MalwareBazaar | `ABUSECH_AUTH_KEY` |
-| `feodo` | abuse.ch Feodo Tracker botnet C2 list | none |
-| `pulsedive` | Pulsedive indicator lookups | `PULSEDIVE_API_KEY` |
-| `intelx` | Intelligence X free-tier search | `INTELX_API_KEY` |
+| `telegram` | Public channels, read with a saved position per channel; scans file names, link previews, and forwards; discovers new channels | none |
+| `darkweb` | Ahmia search, plus a budgeted Tor crawl of your onion list, search hits, live ransomware leak sites, and previously found onions | none (Tor for the crawl) |
+| `ransomware` | Victim posts on ransomware leak sites (ransomware.live, RansomLook), plus a search of older posts | none |
+| `certwatch` | Certificate Transparency: new TLS certificates naming your brand outside your domains | none |
+| `lookalike` | Typosquat and lookalike domains, checked in DNS, for mail servers, and on the web | none |
+| `github` | Public code naming your domains next to passwords, secrets, or tokens | `GITHUB_TOKEN` |
+| `pastes` | Pastebin archive, dpaste, and other paste sites | none |
+| `x` | X (Twitter) search through a Nitter instance | none |
 | `hibp` | HIBP breach catalog and Pwned Passwords | none |
+| `intelx` | Intelligence X free-tier search | `INTELX_API_KEY` |
+| `secretscanner` | Exposed keys and credentials at the URLs you list in `SECRETSCAN_URLS` | none |
+| `webscraper` | Your `WEBSCRAPER_URLS` watchlist, honoring robots.txt | none |
+| `rssfeeds` | Breach, leak, and ransomware news feeds (curated defaults) | none |
+| `otx` | AlienVault OTX subscribed pulses | `OTX_API_KEY` |
+| `abusech` | URLhaus, ThreatFox, and MalwareBazaar | `ABUSECH_AUTH_KEY` |
+| `feodo` | Feodo Tracker botnet C2 list | none |
+| `abuseipdb` | AbuseIPDB blacklist | `ABUSEIPDB_API_KEY` |
+| `pulsedive` | Pulsedive indicator lookups | `PULSEDIVE_API_KEY` |
 | `nvd` | NVD CVE feed | optional `NVD_API_KEY` |
 | `cisakev` | CISA Known Exploited Vulnerabilities catalog | none |
-| `pastes` | Pastebin archive, dpaste, and other paste sites | none |
-| `webscraper` | your `WEBSCRAPER_URLS` watchlist (robots-aware) | none |
-| `secretscanner` | scans `SECRETSCAN_URLS` for exposed keys/credentials | none |
-| `rssfeeds` | `RSS_FEEDS`, with a curated breach/leak default set | none |
-| `telegram` | public Telegram channels: cursor crawl, file names, auto-discovered channels | none |
-| `x` | X (Twitter) search through a Nitter instance | none |
-| `darkweb` | Ahmia search, plus a budgeted Tor crawl of your onions, search hits, live ransomware leak sites, and discovered onions | none (Tor for the crawl) |
-| `ransomware` | ransomware leak-site victim posts (ransomware.live, RansomLook), plus history search | none |
-| `certwatch` | Certificate Transparency (crt.sh): certificates naming your brand outside your domains | none |
-| `lookalike` | typosquat/lookalike domains: permutations resolved in DNS, then MX and page probes | none |
-| `github` | public code naming your domains next to passwords, secrets, or tokens | `GITHUB_TOKEN` |
 
-A collector that is missing its required configuration is shown as
-*misconfigured* on the **Sources** page and skipped. It never blocks the rest
-of the app. The Sources page also tracks each collector's recent success rate
-and quiets one that fails repeatedly.
+**14 of the 20 work with no key.** A collector missing its configuration
+shows as *misconfigured* on the **Sources** page and never blocks the rest.
+That page also tracks each source's success rate, pauses one that keeps
+failing, and has a **Test** button that runs any source on demand without
+moving its crawl position.
 
 ## How the crawlers work
 
-**Telegram.** Each public channel is read through its `t.me/s/` preview, with
-no account. The newest message ID per channel is stored, and every run pages
-back until it reaches it, so nothing posted between runs is missed. A new
-channel is backfilled a few pages deep. The scanned text includes attached
-file names (where dumps such as `acme_users.sql` appear), link previews,
-forwards, and the real URLs behind links. Channels that your channels forward
-from or link to are crawled too: one hop from your seeds, capped by
-`TELEGRAM_DISCOVER_MAX`, with dead ones dropped automatically. In-channel
-search runs per keyword every few hours to reach older history.
+### Telegram
 
-**Dark web.** Without Tor, Ahmia's index is searched. With `TOR_PROXY`, each
-run crawls, in priority order: your `ONION_URLS`, the onion results from Ahmia
-and any `ONION_SEARCH_URLS` engines, the ransomware data-leak sites that
-ransomware.live currently lists as reachable, and a rotating batch of onions
-discovered in earlier runs. It follows same-site links to `DARKWEB_DEPTH`
-within a page budget (`DARKWEB_MAX_PAGES`), using `TOR_CONCURRENCY` parallel
-fetches. Each onion host gets its own Tor circuit (SOCKS-auth isolation).
-Links to other onions are remembered rather than followed immediately, so
-coverage grows run over run while each run stays bounded. Binary downloads
-are never fetched.
+Each channel is read through its public `t.me/s/` preview, so no account or
+API key is needed.
 
-**Domain protection.** For every domain on your watchlist:
+- **Position per channel.** The newest message ID read in each channel is
+  saved. Each run pages back until it reaches that ID, so a channel posting
+  hundreds of messages between runs loses none of them. A new channel is
+  backfilled a few pages deep.
+- **Full message content.** Text, attached file names (where dumps like
+  `acme_users.sql` appear), link previews, forwards, and the real URLs behind
+  links are all scanned.
+- **Discovery.** Channels that your channels forward from or link to are
+  crawled too. Discovery goes one hop from your seed channels, so it doesn't
+  drift; it is capped by `TELEGRAM_DISCOVER_MAX`, and dead channels are
+  dropped automatically.
+- **History search.** Each keyword is searched in each channel's history. A
+  keyword you add today searches every channel on the next run.
 
-- `certwatch` reports new TLS certificates for hosts containing your brand
-  label that are not under your domains (`acme-login.com`,
-  `acme.com.verify.net`), one alert per foreign domain.
-- `lookalike` generates up to `LOOKALIKE_MAX` permutations (omission,
-  transposition, keyboard slips, homoglyphs such as `rn`→`m`, bit flips,
-  hyphenation, phishing affixes such as `acme-login`, and TLD swaps) and
-  resolves them. Parked domains are `info`, domains with mail servers are
-  `warn`, and a page that names your brand is `critical`. A domain that
-  redirects to one you own is labelled a defensive registration.
-- `ransomware` reports a watched name on a leak site; a hit on the victim name
-  or domain itself is `critical`.
-- `github` searches public code for your domain next to secret-bearing terms;
-  leaked credentials are extracted, masked, and escalated.
+### Dark web
 
-## Web console
+Without Tor, Ahmia's index is searched. With `TOR_PROXY` set, each run crawls
+from these seeds, in priority order:
 
-| Page | Contents |
-|---|---|
-| Dashboard | KPIs and recent activity |
-| Findings | active matches; filter by source, severity, risk; open one for its excerpt, extracted indicators, and any leaked credentials |
-| Archive | findings you have reviewed or suppressed |
-| Correlation | correlated alerts and your custom correlation rules |
-| Analytics | findings over time, per-source yield, indicator mix |
-| Sources | each collector's status, health, and next run; test any source on demand |
-| Keywords | your watchlist: literal or regex, each with a severity |
-| Settings | resolved configuration with secrets masked, editable in place |
-| Logs | recent application logs |
+1. your `ONION_URLS`
+2. onion results from Ahmia and any `ONION_SEARCH_URLS` engines
+3. the ransomware leak sites that ransomware.live currently lists as reachable
+4. a rotating batch of onion services found in earlier runs
 
-Pages are server-rendered with a strict Content-Security-Policy: no inline
-scripts or styles, no third-party requests. Set `BASIC_AUTH_USER` and
-`BASIC_AUTH_PASS` to put the whole UI behind a password.
+The crawl follows links within each site to `DARKWEB_DEPTH`, within a page
+budget (`DARKWEB_MAX_PAGES`), using `TOR_CONCURRENCY` parallel fetches. **Each
+onion site gets its own Tor circuit**, so one slow site cannot stall the rest.
+Links to other onion sites are saved for later runs, which grows coverage
+while keeping every run bounded. Binary downloads are never fetched.
 
-## Read API and STIX export
+## Domain protection
 
-Set `API_KEY` and the `/api/*` endpoints turn on, authenticated with an
-`Authorization: Bearer <key>` header:
+For every domain on your watchlist:
+
+| Signal | Collector | Severity |
+|---|---|---|
+| Your brand on a ransomware leak site | `ransomware` | `critical` when it's the victim's name or domain |
+| New TLS certificate for `acme-login.com`, `acme.com.verify.net`, and so on | `certwatch` | the keyword's severity, one alert per foreign domain |
+| Registered typosquat that is parked | `lookalike` | `info` |
+| Typosquat with working mail servers, able to send phishing | `lookalike` | `warn` |
+| Lookalike site whose page names your brand | `lookalike` | `critical` |
+| Typosquat that redirects to a domain you own | `lookalike` | `info`, marked as your own defensive registration |
+| Your domain in public code next to a secret | `github` | escalated to `critical` when a credential names your brand |
+
+The typosquat engine generates candidates by omission, repetition,
+transposition, keyboard slips, homoglyphs (`rn`→`m`, `l`→`1`), bit flips,
+hyphenation, phishing affixes (`acme-login`, `secure-acme`), and TLD swaps.
+If the local DNS resolver does not answer both address and mail-server
+lookups, it switches to DNS-over-HTTPS by itself.
+
+## Integrations
+
+### Read API and STIX 2.1
+
+Set `API_KEY` to turn on `/api/*`, authenticated with
+`Authorization: Bearer <key>`:
 
 | Endpoint | Returns |
 |---|---|
 | `GET /api/findings` | findings as JSON; filter by source, severity, status, `min_risk` |
 | `GET /api/findings/{id}` | one finding with its extracted indicators |
 | `GET /api/indicators` | extracted indicators; filter by kind or value |
-| `GET /api/stix` | a STIX 2.1 bundle of indicators, for SIEM or TIP ingestion |
+| `GET /api/stix` | a STIX 2.1 bundle of indicators, for SIEM or threat-intel platform ingestion |
 
-Without `API_KEY` set the API stays off and the endpoints return `503`.
+Without `API_KEY` the API stays off and returns `503`.
 
-## Webhook payload
+### Webhook
 
-New findings are POSTed as JSON. When `WEBHOOK_SECRET` is set, the request
-carries an `X-Webhook-Signature` header, a hex HMAC-SHA256 of the body, so the
-receiver can verify it.
+New findings are sent as JSON POSTs. When `WEBHOOK_SECRET` is set, each
+request carries `X-Webhook-Signature`, a hex HMAC-SHA256 of the body.
 
 ```json
 {
@@ -207,70 +244,102 @@ receiver can verify it.
 }
 ```
 
-## Correlation
+### Correlation
 
-The smart engine runs with no setup. It raises an alert when a keyword is seen
-across 2 or more distinct sources within 24h, when one keyword has an activity
-burst, or when the same extracted indicator (an IP, a hash, a domain) appears
-across several sources. Custom rules, managed on the Correlation page, let you
-set exact thresholds: keyword, minimum sources, minimum count, time window, and
-the severity to assign. Correlated alerts appear in Findings under the source
-`correlation` and notify like any other finding.
+This runs with no setup. It raises an alert when a keyword appears in 2 or
+more sources within 24h, when one keyword has a burst of activity, or when
+the same indicator (an IP, a hash, a domain) appears across sources. Custom
+rules on the **Correlation** page set exact thresholds: keyword, minimum
+sources, minimum count, time window, and resulting severity.
+
+## Web console
+
+| Page | Contents |
+|---|---|
+| Dashboard | KPIs and recent activity |
+| Findings | active matches with risk scores; filter by source, severity, and risk; open one for its excerpt, indicators, and leaked credentials |
+| Archive | reviewed and suppressed findings |
+| Correlation | correlated alerts and custom rules |
+| Analytics | findings over time, yield per source, indicator mix |
+| Sources | status, health, and next run for each collector; test any source on demand |
+| Keywords | your watchlist: literal or regex, each with a severity |
+| Settings | the configuration in effect, with secrets masked, editable in place |
+| Logs | recent application logs |
+
+The pages are rendered on the server under a strict Content-Security-Policy:
+no inline scripts or styles and no third-party requests. Set
+`BASIC_AUTH_USER` and `BASIC_AUTH_PASS` to put the console behind a password.
 
 ## Configuration
 
-All configuration is environment variables, loaded from `.env`. The full
-commented list is in [`.env.backup`](.env.backup). The ones you are most likely
-to set:
+Everything is set by environment variables loaded from `.env`. The commented
+reference is [`.env.backup`](.env.backup), and most settings can also be
+changed live on the **Settings** page. The ones you are most likely to set:
 
-- `DATABASE_PATH`: SQLite file location (default `./data/openticollect.db`).
-- `LISTEN_ADDR`: bind address (default `:8080`).
-- `BASIC_AUTH_USER` / `BASIC_AUTH_PASS`: set both to password-protect the UI.
-- `API_KEY`: set to enable the read API and STIX export.
-- `WEBHOOK_URL` / `WEBHOOK_SECRET`: the webhook notifier.
-- `SMTP_*`: the email notifier.
-- `TOR_PROXY`: SOCKS5 proxy for the dark-web collector.
+| Variable | Purpose |
+|---|---|
+| `TOR_PROXY` | SOCKS5 proxy for the dark-web crawl, e.g. `socks5://tor:9050` |
+| `TELEGRAM_CHANNELS` | seed channels (a curated default set is used when empty) |
+| `ONION_URLS`, `ONION_SEARCH_URLS` | your onion watchlist and extra onion search engines |
+| `DARKWEB_MAX_PAGES`, `DARKWEB_DEPTH`, `TOR_CONCURRENCY` | crawl budget, link depth, parallel fetches (300 / 2 / 6) |
+| `GITHUB_TOKEN` | enables GitHub leak search |
+| `LOOKALIKE_MAX`, `LOOKALIKE_TLDS` | typosquat candidates per domain and the TLDs to try |
+| `WEBHOOK_URL`, `WEBHOOK_SECRET`, `SMTP_*` | alerts |
+| `API_KEY` | read API and STIX export |
+| `BASIC_AUTH_USER`, `BASIC_AUTH_PASS` | console password |
+| `DATABASE_PATH`, `LISTEN_ADDR` | storage location and bind address |
 
-The Settings page shows the resolved configuration with every secret masked.
+## Known limits
 
-## Project layout
+- **Telegram** covers public channels only. Private groups would need a
+  logged-in account, which this tool deliberately avoids.
+- **Certificate Transparency** uses crt.sh's search, whose results can trail
+  real time by weeks. A live certificate feed would be faster but would add a
+  websocket dependency.
+- **Public X (Nitter) instances** are unreliable; a self-hosted Nitter is the
+  dependable option.
+- **The dark web** changes constantly: leak sites move and go down, and some
+  pages need JavaScript or a CAPTCHA. The crawler reads what is reachable as
+  plain HTML.
+
+## Development
+
+```bash
+make build
+```
+
+```bash
+make lint
+```
+
+```bash
+go test -race ./...
+```
+
+`make build` produces a CGO-free static binary at `./openticollect`. `make
+lint` runs `go vet` and checks `gofmt`.
 
 ```
 cmd/server/      entry point, wiring, graceful shutdown
 internal/
-  config/        environment loading, validation, secret masking
-  store/         SQLite (modernc): schema, migrations, queries
-  models/        shared data types
+  collectors/    the 20 collectors and their saved crawl state
   matcher/       whole-word, Unicode-folding keyword matching
   ioc/           indicator and leaked-credential extraction
-  risk/          deterministic 0 to 100 risk scoring
-  collectors/    the 20 source collectors and their crawl state
-  correlation/   smart, custom, and cross-indicator correlation
-  scheduler/     per-collector goroutines, jitter, backoff, enrichment
-  notifier/      webhook and email fan-out
+  risk/          deterministic 0-100 risk scoring
+  correlation/   built-in, custom, and indicator-based correlation
+  scheduler/     a goroutine per collector, jitter, backoff, time budgets
+  store/         SQLite (pure Go): schema, migrations, queries
+  notifier/      webhook and email delivery
   server/        HTTP handlers, middleware, read API, STIX, templates
 web/             embedded templates and static assets
 ```
-
-## Building
-
-```sh
-make build      # CGO_ENABLED=0 static binary -> ./openticollect
-make lint       # go vet + gofmt check
-go test ./...   # unit tests
-```
-
-The code is plain Go with a small, fixed dependency set: a pure-Go SQLite
-driver, an HTML parser, a dotenv loader, and a SOCKS proxy dialer. No ORM, no
-web framework, no front-end toolchain.
 
 ## Scope
 
 openTIcollect is a defensive monitoring tool. It reads public sources and free
 APIs only. It does not scan, exploit, attack, or log in to anything, does not
-download leaked files, and does not redistribute the data it observes. It checks whether your watchlist
-appears, and reports that to you. There is no ML and no LLM in the pipeline:
-the risk score is deterministic, and every point of it is explainable.
+download leaked files, and does not redistribute the data it observes. It
+checks whether your watchlist appears, and tells you.
 
 ## License
 
