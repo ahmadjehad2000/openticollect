@@ -4,6 +4,7 @@
 package matcher
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"unicode"
@@ -37,7 +38,7 @@ type compiledRegex struct {
 }
 
 // New builds a Matcher. Disabled keywords and regexes that fail to compile are
-// silently dropped — a bad regex is never fatal.
+// dropped; the Keywords page refuses invalid regexes up front (Validate).
 func New(keywords []models.Keyword) *Matcher {
 	m := &Matcher{}
 	for _, k := range keywords {
@@ -46,43 +47,74 @@ func New(keywords []models.Keyword) *Matcher {
 		}
 		switch k.Kind {
 		case "regex":
-			re, err := regexp.Compile(k.Value)
+			re, err := compileRegex(k.Value)
 			if err != nil {
 				continue
 			}
 			m.regexes = append(m.regexes, compiledRegex{keyword: k, re: re})
 		default: // "literal"
 			m.literals = append(m.literals, foldedLiteral{
-				keyword: k, folded: fold(k.Value),
+				keyword: k, folded: normalizeKeyword(k.Value),
 			})
 		}
 	}
 	return m
 }
 
-// Match returns every keyword hit in text. Literal keywords match whole words
-// only — after Unicode folding (case + full-width + common homoglyphs) — so a
-// keyword never matches as a fragment of a larger word, and one keyword never
-// matches inside another (e.g. "acme" will not hit "acmecorp", and "book" will
-// not hit "facebook"). Regex keywords are matched against the raw text
-// unchanged — a regex keyword owns its own boundary rules.
+// Match returns every keyword hit in text. Text is normalized first (see
+// normalize): defanged indicators, whitespace runs, accents, case, full-width
+// forms and homoglyphs no longer hide a match. Literal keywords then match
+// whole words only, so "acme" never hits "acmecorp" and "book" never hits
+// "facebook". Regex keywords run case-insensitively over the same normalized
+// text. Hit.Index is a byte offset in the original text.
 func (m *Matcher) Match(text string) []Hit {
 	var hits []Hit
-	folded, offsets := foldIndexed(text)
+	normalized, offsets := normalize(text)
 	for _, lk := range m.literals {
 		if lk.folded == "" {
 			continue
 		}
-		if idx := indexWholeWord(folded, lk.folded); idx >= 0 {
+		if idx := indexWholeWord(normalized, lk.folded); idx >= 0 {
 			hits = append(hits, Hit{Keyword: lk.keyword, Index: offsets[idx]})
 		}
 	}
 	for _, cr := range m.regexes {
-		if loc := cr.re.FindStringIndex(text); loc != nil {
-			hits = append(hits, Hit{Keyword: cr.keyword, Index: loc[0]})
+		if loc := cr.re.FindStringIndex(normalized); loc != nil {
+			hits = append(hits, Hit{Keyword: cr.keyword, Index: offsets[loc[0]]})
 		}
 	}
 	return hits
+}
+
+// compileRegex compiles a regex keyword case-insensitively. A pattern that
+// sets its own flags ("(?s)...") keeps them, with i added.
+func compileRegex(pattern string) (*regexp.Regexp, error) {
+	return regexp.Compile("(?i)" + pattern)
+}
+
+// MinLiteralLen is the shortest literal keyword accepted. Single characters
+// match common words everywhere; two is allowed for brands like HP or 3M.
+const MinLiteralLen = 2
+
+// Validate checks a keyword before it is saved: literals need MinLiteralLen
+// characters, and a regex must compile and must not match empty text.
+func Validate(value, kind string) error {
+	value = strings.TrimSpace(value)
+	switch kind {
+	case "regex":
+		re, err := compileRegex(value)
+		if err != nil {
+			return fmt.Errorf("invalid regular expression: %s", strings.TrimPrefix(err.Error(), "error parsing regexp: "))
+		}
+		if re.MatchString("") {
+			return fmt.Errorf("regular expression matches empty text, so it would match everything")
+		}
+	default:
+		if utf8.RuneCountInString(strings.ReplaceAll(normalizeKeyword(value), " ", "")) < MinLiteralLen {
+			return fmt.Errorf("keywords need at least %d characters; a single character matches common words everywhere", MinLiteralLen)
+		}
+	}
+	return nil
 }
 
 // Excerpt returns a context window around a match, capped at maxExcerpt bytes.
@@ -166,43 +198,4 @@ var confusables = map[rune]rune{
 	'һ': 'h', 'ԁ': 'd', 'ԛ': 'q', 'ɡ': 'g',
 	'α': 'a', 'ο': 'o', 'ρ': 'p', 'ε': 'e', 'ν': 'v',
 	'τ': 't', 'κ': 'k', 'ι': 'i', 'υ': 'u', 'χ': 'x',
-}
-
-// foldRune normalizes one rune: full-width ASCII forms collapse to ASCII, and
-// known homoglyphs collapse to their Latin look-alike.
-func foldRune(r rune) rune {
-	if r >= 0xFF01 && r <= 0xFF5E { // full-width '!'..'~'
-		r -= 0xFEE0
-	}
-	if c, ok := confusables[r]; ok {
-		return c
-	}
-	return r
-}
-
-// fold lowercases and normalizes s for literal matching.
-func fold(s string) string {
-	var b strings.Builder
-	b.Grow(len(s))
-	for _, r := range s {
-		b.WriteRune(foldRune(unicode.ToLower(r)))
-	}
-	return b.String()
-}
-
-// foldIndexed folds s and returns the folded string plus a per-byte map back
-// to the original byte offset, so a match index in the folded string can be
-// translated to an offset in the original text for excerpting.
-func foldIndexed(s string) (string, []int) {
-	var b strings.Builder
-	b.Grow(len(s))
-	offsets := make([]int, 0, len(s))
-	for i, r := range s {
-		start := b.Len()
-		b.WriteRune(foldRune(unicode.ToLower(r)))
-		for j := start; j < b.Len(); j++ {
-			offsets = append(offsets, i)
-		}
-	}
-	return b.String(), offsets
 }

@@ -1,0 +1,97 @@
+package matcher
+
+import (
+	"strings"
+	"testing"
+
+	"openticollect/internal/models"
+)
+
+func kw(v, kind string) models.Keyword {
+	return models.Keyword{ID: 1, Value: v, Kind: kind, Severity: "warn", Enabled: true}
+}
+
+func TestMatchSemantics(t *testing.T) {
+	cases := []struct {
+		kw, kind, text string
+		want           bool
+	}{
+		// case and boundaries
+		{"contoso.com", "literal", "creds for CONTOSO.COM leaked", true},
+		{"contoso.com", "literal", "login at sso.contoso.com today", true},
+		{"contoso.com", "literal", "notcontoso.com is different", false},
+		{"Contoso", "literal", "ContosoPay merchant", false},
+		{"Contoso", "literal", "contoso's breach", true},
+		{"pay", "literal", "paypal account", false},
+		{"contoso.com", "literal", "user@contoso.com:pass", true},
+		// DET-3: defanged indicators
+		{"contoso.com", "literal", "contoso[.]com defanged", true},
+		{"contoso.com", "literal", "contoso(.)com defanged", true},
+		{"contoso.com", "literal", "contoso{.}com defanged", true},
+		{"contoso.com", "literal", "contoso[dot]com defanged", true},
+		{"contoso.com", "literal", "hxxps://contoso[.]com/login", true},
+		{"ops@contoso.com", "literal", "mail ops[@]contoso[.]com", true},
+		// KW-3: whitespace and accents
+		{"Rocky View County", "literal", "Rocky  View\nCounty data", true},
+		{"Rocky View County", "literal", "Rocky\tView \r\n County", true},
+		{"Zürich Bank", "literal", "Zurich Bank leak", true},
+		{"Zurich Bank", "literal", "ZÜRICH BANK leak", true},
+		{"Société Générale", "literal", "societe generale", true},
+		// homoglyphs and full-width
+		{"contoso.com", "literal", "сontoso.com (Cyrillic с)", true},
+		{"contoso", "literal", "ｃｏｎｔｏｓｏ full-width", true},
+		// KW-5: regex is case-insensitive and sees normalized text
+		{"CPAY-[0-9]{4}", "regex", "cpay-1234 lowercase", true},
+		{`contoso\.com`, "regex", "contoso[.]com", true},
+		{"[A-Z]{2}-[0-9]+", "regex", "ab-77", true},
+	}
+	for _, c := range cases {
+		hits := New([]models.Keyword{kw(c.kw, c.kind)}).Match(c.text)
+		if got := len(hits) > 0; got != c.want {
+			t.Errorf("%s %q in %q = %v, want %v", c.kind, c.kw, c.text, got, c.want)
+		}
+	}
+}
+
+func TestHitIndexPointsIntoOriginalText(t *testing.T) {
+	text := "header «Zürich» then contoso[.]com later"
+	hits := New([]models.Keyword{kw("contoso.com", "literal")}).Match(text)
+	if len(hits) != 1 || !strings.HasPrefix(text[hits[0].Index:], "contoso[.]com") {
+		t.Fatalf("hits %+v: index must point at the original defanged text", hits)
+	}
+	hits = New([]models.Keyword{kw("zurich", "literal")}).Match(text)
+	if len(hits) != 1 || !strings.HasPrefix(text[hits[0].Index:], "Zürich") {
+		t.Fatalf("hits %+v: index must point at the accented original", hits)
+	}
+}
+
+func TestDisabledAndInvalidKeywordsDropped(t *testing.T) {
+	off := kw("contoso", "literal")
+	off.Enabled = false
+	if len(New([]models.Keyword{off, kw("([a-z", "regex")}).Match("contoso ([a-z")) != 0 {
+		t.Fatal("a disabled literal or an invalid regex matched")
+	}
+}
+
+func TestValidate(t *testing.T) {
+	for _, c := range []struct {
+		v, kind string
+		ok      bool
+	}{
+		{"acme.com", "literal", true},
+		{"Rocky View County", "literal", true},
+		{"HP", "literal", true},
+		{"a", "literal", false},
+		{" a ", "literal", false},
+		{"   ", "literal", false},
+		{"CPAY-[0-9]{4}", "regex", true},
+		{"([a-z", "regex", false},
+		{"x*", "regex", false},
+		{"|", "regex", false},
+	} {
+		err := Validate(c.v, c.kind)
+		if (err == nil) != c.ok {
+			t.Errorf("Validate(%q, %s) = %v, want ok=%v", c.v, c.kind, err, c.ok)
+		}
+	}
+}

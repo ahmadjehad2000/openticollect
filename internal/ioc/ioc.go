@@ -4,9 +4,12 @@
 package ioc
 
 import (
+	"net/netip"
 	"regexp"
 	"sort"
 	"strings"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // Kind is an indicator category. Values are stable: they are persisted and
@@ -55,21 +58,31 @@ var fileExts = map[string]bool{
 	"pdf": true, "doc": true, "md": true, "csv": true, "go": true,
 }
 
-// refang reverses common "defanging" so obfuscated indicators still extract.
-func refang(s string) string {
-	r := strings.NewReplacer(
-		"hxxp", "http", "hXXp", "http", "HXXP", "HTTP",
-		"[.]", ".", "(.)", ".", "{.}", ".", "[dot]", ".", "(dot)", ".",
-		"[:]", ":", "[at]", "@", "(at)", "@",
-	)
-	return r.Replace(s)
+// Defangs lists the obfuscations threat-intel writers use for indicators and
+// what each stands for. The matcher applies the same list, so a keyword like
+// "acme.com" still matches "acme[.]com" in a forum post.
+var Defangs = []struct{ From, To string }{
+	{"hxxp", "http"}, {"hXXp", "http"}, {"HXXP", "HTTP"},
+	{"[.]", "."}, {"(.)", "."}, {"{.}", "."}, {"[dot]", "."}, {"(dot)", "."},
+	{"[:]", ":"}, {"[@]", "@"}, {"[at]", "@"}, {"(at)", "@"},
 }
+
+var refanger = func() *strings.Replacer {
+	var pairs []string
+	for _, d := range Defangs {
+		pairs = append(pairs, d.From, d.To)
+	}
+	return strings.NewReplacer(pairs...)
+}()
+
+// Refang reverses common "defanging" so obfuscated indicators still extract.
+func Refang(s string) string { return refanger.Replace(s) }
 
 // Extract returns every distinct indicator found in text. Values are
 // normalized (lowercased for hosts/hashes/cve; URLs keep their path case)
 // and deduplicated. A nil slice is returned when nothing is found.
 func Extract(text string) []Indicator {
-	text = refang(text)
+	text = Refang(text)
 	seen := map[string]bool{}
 	var out []Indicator
 	add := func(k Kind, v string) {
@@ -89,10 +102,14 @@ func Extract(text string) []Indicator {
 		add(KindEmail, strings.ToLower(e))
 	}
 	for _, ip := range reIPv4.FindAllString(text, -1) {
-		add(KindIPv4, ip)
+		if publicIP(ip) {
+			add(KindIPv4, ip)
+		}
 	}
 	for _, ip := range reIPv6.FindAllString(text, -1) {
-		add(KindIPv6, strings.ToLower(ip))
+		if publicIP(ip) {
+			add(KindIPv6, strings.ToLower(ip))
+		}
 	}
 	for _, h := range reSHA256.FindAllString(text, -1) {
 		add(KindSHA256, strings.ToLower(h))
@@ -117,7 +134,7 @@ func Extract(text string) []Indicator {
 	for _, d := range reDomain.FindAllString(text, -1) {
 		d = strings.ToLower(d)
 		labels := strings.Split(d, ".")
-		if fileExts[labels[len(labels)-1]] {
+		if fileExts[labels[len(labels)-1]] || !realDomain(d) {
 			continue
 		}
 		if isInExtracted(d, out) {
@@ -132,6 +149,39 @@ func Extract(text string) []Indicator {
 		return out[i].Value < out[j].Value
 	})
 	return out
+}
+
+// techTokens look like domains in prose but name software, not hosts.
+var techTokens = map[string]bool{
+	"asp.net": true, "vb.net": true, "ado.net": true, "http.sys": true,
+}
+
+// realDomain keeps only names under a real public suffix, so file names and
+// jargon ("config.env", "500.official", "http.sys") are not reported as
+// domains. Tor v3 and v2 onion addresses are kept: .onion is special-use, not
+// in the public-suffix list, but it is one of the most valuable indicators.
+func realDomain(d string) bool {
+	if techTokens[d] {
+		return false
+	}
+	labels := strings.Split(d, ".")
+	if labels[len(labels)-1] == "onion" {
+		host := labels[len(labels)-2]
+		return len(host) == 56 || len(host) == 16
+	}
+	suffix, icann := publicsuffix.PublicSuffix(d)
+	return icann && suffix != d
+}
+
+// publicIP drops addresses that identify nothing outside the poster's own
+// network: loopback, private, link-local, unspecified and multicast.
+func publicIP(s string) bool {
+	ip, err := netip.ParseAddr(s)
+	if err != nil {
+		return false
+	}
+	return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast())
 }
 
 // isInExtracted reports whether domain d appears inside an already-extracted

@@ -15,7 +15,8 @@
 <select id="kw-sev" name="severity"><option value="info">Info</option><option value="warn" selected>Warn</option><option value="critical">Critical</option></select>
 </div>
 <button class="btn btn-primary" type="submit">Add keyword</button>
-<p class="hint full">Add each domain you own, such as <code>acme.com</code>. Domains drive certificate, lookalike and GitHub monitoring; brand and product names catch mentions everywhere else.</p>
+<p class="hint full">Add each domain you own, such as <code>acme.com</code>. Domains drive certificate, lookalike and GitHub monitoring; brand and product names catch mentions everywhere else.
+Matching ignores case, accents and extra spaces, and sees through defanged text like <code>acme[.]com</code>. Whole words need at least 2 characters. Regular expressions are case-insensitive.</p>
 </form>
 <div id="keyword-error"></div>
 <div class="table-wrap">

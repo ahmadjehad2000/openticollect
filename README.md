@@ -152,12 +152,16 @@ flowchart LR
 
 1. **Collect.** 20 collectors run on independent schedules, with jitter,
    exponential backoff, and a time budget per source.
-2. **Match.** Literal keywords match whole words only and fold Unicode
-   look-alikes, so a Cyrillic spoof of your brand still matches. Regex
-   keywords are supported.
+2. **Match.** Text is normalized first: case, accents, extra whitespace and
+   Unicode look-alikes are folded, and defanged indicators like `acme[.]com`
+   or `hxxps://` are read as written. Literal keywords then match whole words
+   only, so a Cyrillic spoof of your brand still matches but `acme` never
+   hits `acmecorp`. Regex keywords are case-insensitive and run on the same
+   normalized text.
 3. **Enrich.** Each hit is parsed for indicators (IPs, domains, URLs, emails,
    hashes, CVEs, crypto addresses) and leaked credentials, which are masked,
-   then scored.
+   then scored. Only real domains count (a known public suffix, or a Tor
+   onion address), and private, loopback and link-local IPs are ignored.
 4. **Correlate.** The same keyword or indicator appearing across sources is
    promoted to a higher-confidence alert.
 5. **Notify.** New findings go to a signed webhook and/or email, filtered by

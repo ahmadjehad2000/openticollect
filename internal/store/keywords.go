@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"openticollect/internal/matcher"
 	"openticollect/internal/models"
 )
 
@@ -17,6 +18,9 @@ func (s *Store) CreateKeyword(value, kind, severity string) (int64, error) {
 	}
 	if !models.ValidSeverity(severity) {
 		return 0, fmt.Errorf("store: invalid severity %q", severity)
+	}
+	if err := matcher.Validate(value, kind); err != nil {
+		return 0, err
 	}
 	res, err := s.db.Exec(
 		`INSERT INTO keywords(value, kind, severity) VALUES(?,?,?)`,

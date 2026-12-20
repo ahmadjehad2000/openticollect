@@ -124,3 +124,28 @@ func TestInsecureBanner(t *testing.T) {
 		t.Error("banner shown on the loopback default")
 	}
 }
+
+// KW-1, KW-2: the form refuses keywords that could never match or would
+// match everything, and says why.
+func TestKeywordValidation(t *testing.T) {
+	e := newTestEnv(t, nil)
+	for _, c := range []struct{ value, kind, msg string }{
+		{"([a-z", "regex", "invalid regular expression"},
+		{"x*", "regex", "matches empty text"},
+		{"a", "literal", "at least 2 characters"},
+	} {
+		before := keywordCount(t, e)
+		_, body := e.do(t, "POST", "/keywords", url.Values{"value": {c.value}, "kind": {c.kind}, "severity": {"warn"}})
+		if keywordCount(t, e) != before || !strings.Contains(body, c.msg) {
+			t.Errorf("%s %q: stored=%v body=%.120q; want rejected with %q", c.kind, c.value, keywordCount(t, e) != before, body, c.msg)
+		}
+	}
+	if resp, _ := e.do(t, "POST", "/keywords", url.Values{"value": {"CPAY-[0-9]{4}"}, "kind": {"regex"}, "severity": {"warn"}}); resp.Header.Get("HX-Redirect") != "/keywords" {
+		t.Error("a valid regex was not accepted")
+	}
+	// The toggle re-renders the row; it must still render with the view model.
+	ks, _ := e.store.ListKeywords()
+	if resp, body := e.do(t, "POST", "/keywords/"+strconv.FormatInt(ks[0].ID, 10)+"/toggle", url.Values{}); resp.StatusCode != 200 || !strings.Contains(body, "keyword-") {
+		t.Errorf("toggle: %d %.120s", resp.StatusCode, body)
+	}
+}

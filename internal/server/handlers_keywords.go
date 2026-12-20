@@ -7,12 +7,20 @@ import (
 	"strconv"
 	"strings"
 
+	"openticollect/internal/matcher"
 	"openticollect/internal/models"
 )
 
 type keywordsData struct {
-	Keywords []models.Keyword
+	Keywords []keywordView
 	Err      string
+}
+
+// keywordView flags a stored keyword that can never match (an invalid regex
+// saved before validation existed), so it doesn't look active while dead.
+type keywordView struct {
+	models.Keyword
+	Invalid string
 }
 
 func (s *Server) handleKeywords(w http.ResponseWriter, r *http.Request) {
@@ -21,7 +29,13 @@ func (s *Server) handleKeywords(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		d.Err = "Failed to load keywords: " + err.Error()
 	}
-	d.Keywords = kws
+	for _, k := range kws {
+		v := keywordView{Keyword: k}
+		if err := matcher.Validate(k.Value, k.Kind); err != nil {
+			v.Invalid = err.Error()
+		}
+		d.Keywords = append(d.Keywords, v)
+	}
 	s.render(w, "keywords", pageData{
 		Nav: "keywords", Title: "Keywords", Heading: "Keywords",
 		Description: "Watchlist of literals and regexes.", Data: d,
@@ -59,7 +73,11 @@ func (s *Server) handleKeywordToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kw.Enabled = !kw.Enabled
-	s.renderPartial(w, "keyword_row", kw)
+	v := keywordView{Keyword: kw}
+	if err := matcher.Validate(kw.Value, kw.Kind); err != nil {
+		v.Invalid = err.Error()
+	}
+	s.renderPartial(w, "keyword_row", v)
 }
 
 func (s *Server) handleKeywordDelete(w http.ResponseWriter, r *http.Request) {
