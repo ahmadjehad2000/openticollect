@@ -12,6 +12,7 @@
   <img alt="STIX 2.1" src="https://img.shields.io/badge/export-STIX%202.1-6f42c1">
   <img alt="Collectors" src="https://img.shields.io/badge/collectors-20-orange">
   <img alt="No API keys required" src="https://img.shields.io/badge/API%20keys-optional-lightgrey">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-green"></a>
 </p>
 
 <p align="center">
@@ -30,6 +31,10 @@ executives. It crawls where leaks and impersonation actually happen, matches
 everything against that list, scores each hit, and alerts you. It is one
 static binary with the web console built in. It needs no database server, no
 front-end build, and no API key to start.
+
+<p align="center">
+  <img src="docs/screenshots/findings.png" alt="Findings sorted by risk: a ransomware leak-site listing, stealer logs on Telegram, initial access for sale on the dark web, secrets in public code, and a lookalike phishing domain" width="900">
+</p>
 
 ## Why it's different
 
@@ -50,6 +55,23 @@ front-end build, and no API key to start.
 - **Small and auditable.** About 9k lines of plain Go and six direct
   dependencies (SQLite, HTML and feed parsers, robots.txt, dotenv, SOCKS): no
   ML, no LLM, no ORM, and no web framework.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/finding-detail.png" alt="Finding detail: leaked credentials from stealer logs, masked, with extracted indicators and a risk score"><br><sub><b>Finding detail.</b> Stealer-log credentials are masked; indicators are extracted and the risk score is explained.</sub></td>
+    <td width="50%"><img src="docs/screenshots/dashboard.png" alt="Dashboard with KPIs and the most recent findings"><br><sub><b>Dashboard.</b> KPIs and the latest findings, highest severity highlighted.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/sources-crawlers.png" alt="Sources page showing the crawler collectors with health and last run"><br><sub><b>Sources.</b> Each crawler's status, health over recent runs, and an on-demand test.</sub></td>
+    <td width="50%"><img src="docs/screenshots/analytics.png" alt="Analytics: findings per day and per source"><br><sub><b>Analytics.</b> Findings per day and yield per source.</sub></td>
+  </tr>
+</table>
+
+<sub>Screenshots use a demo dataset for Contoso, Microsoft's fictional example company. All names,
+domains, channels, and addresses are illustrative; IPs are from documentation ranges, and onion
+addresses are randomly generated.</sub>
 
 ## How it works
 
@@ -343,4 +365,6 @@ checks whether your watchlist appears, and tells you.
 
 ## License
 
-Provided as-is for self-hosted defensive use.
+[MIT](LICENSE): free to use, modify, and redistribute, including
+commercially, as long as the copyright notice is kept. Provided as-is, with
+no warranty.
