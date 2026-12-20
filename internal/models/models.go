@@ -76,6 +76,11 @@ type SourceStatus struct {
 	Runs        int // number of recent runs the rate is based on
 	// RunningSince is set while a scheduled run is in progress.
 	RunningSince *time.Time
+	// PausedReason is set when the scheduler turned the source off itself.
+	PausedReason string
+	// Degraded explains why a source that is running looks blind, or is "".
+	Degraded string
+	Warning  string // the last run's partial-failure warning, if it ran OK
 }
 
 // SeverityRank orders severities for notifier gating. Unknown => 0.

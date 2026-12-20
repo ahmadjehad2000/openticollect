@@ -209,10 +209,10 @@ and ready to triage.
 | `telegram` | Public channels, read with a saved position per channel; scans file names, link previews, and forwards; discovers new channels | none |
 | `darkweb` | Ahmia search, plus a budgeted Tor crawl of your onion list, search hits, live ransomware leak sites, and previously found onions | none (Tor for the crawl) |
 | `ransomware` | Victim posts on ransomware leak sites (ransomware.live, RansomLook), plus a search of older posts | none |
-| `certwatch` | Certificate Transparency: new TLS certificates naming your brand outside your domains | none |
+| `certwatch` | Certificate Transparency: new TLS certificates naming your brand outside your domains (crt.sh), and new hostnames under your own domains (Cert Spotter) | none |
 | `lookalike` | Typosquat and lookalike domains, checked in DNS, for mail servers, and on the web | none |
 | `github` | Public code naming your domains next to passwords, secrets, or tokens | `GITHUB_TOKEN` |
-| `pastes` | Pastebin archive, dpaste, and other paste sites | none |
+| `pastes` | New public pastes on Pastebin, dpaste, and ideone; each paste is read once | none (optional `PASTEBIN_SCRAPE`) |
 | `x` | X (Twitter) search through a Nitter instance | none |
 | `hibp` | HIBP breach catalog and Pwned Passwords | none |
 | `intelx` | Intelligence X free-tier search | `INTELX_API_KEY` |
@@ -229,9 +229,17 @@ and ready to triage.
 
 **14 of the 20 work with no key.** A collector missing its configuration
 shows as *misconfigured* on the **Sources** page and never blocks the rest.
-That page also tracks each source's success rate, pauses one that keeps
-failing, and has a **Test** button that runs any source on demand without
-moving its crawl position.
+That page also tracks each source's success rate and has a **Test** button
+that runs any source on demand without moving its crawl position.
+
+Sources that stop seeing are flagged, not hidden. The **Sources** page and the
+Dashboard's **Needs attention** list show a source as:
+
+- *Auto-paused*, with the last error, after 12 failed runs in a row. Switching
+  it back on clears the pause.
+- *Degraded* when a run worked only in part (one paste site blocked, or crt.sh
+  answering with stale data), or when a source that used to return items has
+  returned nothing for its last 3 runs.
 
 ## How the crawlers work
 
@@ -286,6 +294,7 @@ For every domain on your watchlist:
 |---|---|---|
 | Your brand on a ransomware leak site | `ransomware` | `critical` when it's the victim's name or domain |
 | New TLS certificate for `acme-login.com`, `acme.com.verify.net`, and so on | `certwatch` | the keyword's severity, one alert per foreign domain |
+| New hostname under your own domain in a certificate (shadow IT, a forgotten staging site, or someone else's certificate for your name) | `certwatch` | `info`; the first run only records what already exists |
 | Registered typosquat that is parked | `lookalike` | `info` |
 | Typosquat with working mail servers, able to send phishing | `lookalike` | `warn` |
 | Lookalike site whose page names your brand | `lookalike` | `critical` |
@@ -351,6 +360,7 @@ changed live on the **Settings** page. The ones you are most likely to set:
 | `TOR_PROXY` | SOCKS5 proxy for the dark-web crawl, e.g. `socks5://tor:9050` |
 | `TELEGRAM_CHANNELS` | seed channels (a curated default set is used when empty) |
 | `TELEGRAM_PROXY` | proxy for Telegram only, where t.me is blocked: `socks5h://…`, `http://…`, or `tor` |
+| `PASTEBIN_SCRAPE` | `true` reads Pastebin through its scraping API (PRO account, allowlisted IP) instead of the archive page; default `false` |
 | `ONION_URLS`, `ONION_SEARCH_URLS` | your onion watchlist and extra onion search engines |
 | `DARKWEB_MAX_PAGES`, `DARKWEB_DEPTH`, `TOR_CONCURRENCY` | crawl budget, link depth, parallel fetches (300 / 2 / 6) |
 | `GITHUB_TOKEN` | enables GitHub leak search |
@@ -396,9 +406,16 @@ locked down by default:
 
 - **Telegram** covers public channels only. Private groups would need a
   logged-in account, which this tool deliberately avoids.
-- **Certificate Transparency** uses crt.sh's search, whose results can trail
-  real time by weeks. A live certificate feed would be faster but would add a
-  websocket dependency.
+- **Certificate Transparency brand search** uses crt.sh, the only free CT
+  search that matches a substring such as `%acme%`. Its index can trail the
+  logs by months (in December 2026 its newest certificate was three months
+  old). When it does, `certwatch` shows as *Degraded* with the date of the
+  newest certificate instead of looking healthy. Your own domains are checked
+  through Cert Spotter, which is current but matches exact domains only.
+- **Paste sites** are limited to the ones with a public list of recent
+  pastes and free raw text: Pastebin, dpaste, and ideone. Pastebin's scraping
+  API sees more but needs a PRO account and an allowlisted IP; turn it on with
+  `PASTEBIN_SCRAPE=true`.
 - **Public X (Nitter) instances** are unreliable; a self-hosted Nitter is the
   dependable option.
 - **The dark web** changes constantly: leak sites move and go down, and some

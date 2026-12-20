@@ -3,7 +3,10 @@
 <td><strong>{{.Name}}</strong></td>
 <td>
 {{if .RunningSince}}<span class="state state-running" title="Started {{fmtTimePtr .RunningSince}} UTC"><span class="dot dot-run" aria-hidden="true"></span>Running · {{elapsed .RunningSince}}</span>
-{{else}}<span class="state state-{{.Status}}"><span class="dot {{if eq .Status "enabled"}}dot-ok{{else if eq .Status "misconfigured"}}dot-warn{{else}}dot-idle{{end}}" aria-hidden="true"></span>{{.Status}}</span>{{end}}
+{{else if .PausedReason}}<span class="state state-paused"><span class="dot dot-err" aria-hidden="true"></span>Auto-paused</span>
+{{else}}<span class="state state-{{.Status}}"><span class="dot {{if .Degraded}}dot-warn{{else if eq .Status "enabled"}}dot-ok{{else if eq .Status "misconfigured"}}dot-warn{{else}}dot-idle{{end}}" aria-hidden="true"></span>{{if .Degraded}}Degraded{{else}}{{.Status}}{{end}}</span>{{end}}
+{{if .PausedReason}}<div class="hint hint-err">{{.PausedReason}}. Switch it back on once fixed.</div>{{end}}
+{{if .Degraded}}<div class="hint hint-warn">{{.Degraded}}</div>{{end}}
 {{if .MissingEnv}}<div class="hint">Needs {{range $i, $e := .MissingEnv}}{{if $i}}, {{end}}<code>{{$e}}</code>{{end}}</div>{{end}}
 {{if .LastError}}<div class="hint hint-err" title="{{.LastError}}">Last error: {{truncate .LastError 70}}</div>{{end}}
 </td>

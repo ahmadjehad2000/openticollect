@@ -219,6 +219,9 @@ func (s *Scheduler) runCollector(ctx context.Context, c collectors.Collector) er
 	if runErr != nil {
 		errStr = runErr.Error()
 		s.log.Warn("scheduler: collector run failed", "collector", c.Name(), "err", runErr)
+	} else if res.Warning != "" {
+		errStr = res.Warning
+		s.log.Warn("scheduler: collector run degraded", "collector", c.Name(), "warning", res.Warning)
 	}
 	if recErr := s.store.RecordRun(c.Name(), started, finished, runErr == nil,
 		res.ItemsFetched, len(inserted), errStr); recErr != nil {
@@ -227,8 +230,9 @@ func (s *Scheduler) runCollector(ctx context.Context, c collectors.Collector) er
 
 	if runErr != nil {
 		if fails, ferr := s.store.ConsecutiveFailures(c.Name()); ferr == nil && fails >= quietAfterFailures {
-			if err := s.store.SetSourceEnabled(c.Name(), false); err == nil {
-				s.log.Warn("scheduler: source auto-quieted after persistent failures",
+			reason := fmt.Sprintf("auto-paused after %d failed runs in a row; last error: %s", fails, errStr)
+			if err := s.store.PauseSource(c.Name(), reason); err == nil {
+				s.log.Warn("scheduler: source auto-paused after persistent failures",
 					"collector", c.Name(), "consecutive_failures", fails)
 			}
 		}

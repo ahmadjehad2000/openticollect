@@ -60,6 +60,9 @@ type Config struct {
 	// TelegramProxy routes Telegram fetches through a proxy, for networks that
 	// block t.me: an http, https, socks5 or socks5h URL, or "tor" for TOR_PROXY.
 	TelegramProxy string
+	// PastebinScrape lists Pastebin pastes through its scraping API (PRO
+	// account and allowlisted IP) instead of the public archive page.
+	PastebinScrape bool
 
 	// Dark-web crawler.
 	OnionSearchURLs        []string // extra onion search engines, "{q}" = query
@@ -169,6 +172,7 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 
 		TelegramDiscovery: str("TELEGRAM_DISCOVERY", "true") == "true",
 		TelegramProxy:     strings.TrimSpace(getenv("TELEGRAM_PROXY")),
+		PastebinScrape:    str("PASTEBIN_SCRAPE", "false") == "true",
 
 		OnionSearchURLs:        splitList(getenv("ONION_SEARCH_URLS")),
 		DarkwebRansomwareSeeds: str("DARKWEB_RANSOMWARE_SEEDS", "true") == "true",

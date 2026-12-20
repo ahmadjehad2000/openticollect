@@ -25,18 +25,33 @@ import (
 // Only certificates issued inside the fetch window are reported, and alerts
 // are deduplicated per foreign registrable domain, so one phishing domain
 // raises one alert however many certificates it rotates through.
+//
+// crt.sh is the only free CT search that matches a substring ("%acme%"), but
+// its index can lag weeks behind the logs. When it does, the run says so
+// (a "stale data" warning) instead of looking healthy while seeing nothing.
+//
+// For the user's own domains, certwatch also asks Cert Spotter (fresh, free,
+// exact-domain only) for new certificates and reports hostnames never seen
+// before: a new subdomain in CT is shadow IT, a forgotten staging site, or an
+// attacker who got a certificate for your name.
 type CertWatch struct {
-	baseURL string
-	window  time.Duration
-	pause   time.Duration
-	retry   time.Duration // base backoff between crt.sh retries
+	baseURL       string
+	certSpotter   string
+	window        time.Duration
+	pause         time.Duration
+	retry         time.Duration // base backoff between crt.sh retries
+	csMaxPages    int           // Cert Spotter pages per domain per run
+	staleMinCerts int           // certificates needed before "stale" is judged
 }
 
 func NewCertWatch(cfg *config.Config) *CertWatch {
 	return &CertWatch{
-		baseURL: "https://crt.sh",
-		window:  fetchWindow(cfg.FetchWindowDays),
-		pause:   5 * time.Second,
+		baseURL:       "https://crt.sh",
+		certSpotter:   "https://api.certspotter.com",
+		window:        fetchWindow(cfg.FetchWindowDays),
+		pause:         5 * time.Second,
+		csMaxPages:    20,
+		staleMinCerts: 20,
 	}
 }
 
@@ -71,7 +86,8 @@ func (c *CertWatch) Run(ctx context.Context, in Input) (Result, error) {
 	owned := watchedDomains(in.Keywords)
 	cutoff := time.Now().Add(-c.window)
 
-	ok := 0
+	ok, total := 0, 0
+	var newest time.Time
 	for i, t := range terms {
 		if i > 0 {
 			pacePause(ctx, c.pause)
@@ -82,24 +98,59 @@ func (c *CertWatch) Run(ctx context.Context, in Input) (Result, error) {
 			continue
 		}
 		ok++
+		total += len(entries)
+		if nb := newestNotBefore(entries); nb.After(newest) {
+			newest = nb
+		}
 		res.ItemsFetched += len(entries)
 		res.Findings = append(res.Findings, c.classify(t, entries, owned, cutoff)...)
 	}
+
+	var warnings []string
 	if ok == 0 {
-		return res, fmt.Errorf("certwatch: crt.sh unreachable for every term")
+		warnings = append(warnings, "crt.sh unreachable for every term")
+	} else if total > 0 && total >= c.staleMinCerts && newest.Before(cutoff) {
+		// Many current certificates and not one issued inside the window: the
+		// index is behind the logs, not the brand quiet.
+		warnings = append(warnings, fmt.Sprintf(
+			"crt.sh returned stale data (newest certificate %s); lookalike certificates issued since then are not visible yet",
+			newest.Format("2006-01-02")))
 	}
+
+	ctOK, ctErr := c.ownedHosts(ctx, in, owned, &res)
+	if ctErr != "" {
+		warnings = append(warnings, ctErr)
+	}
+
+	if ok == 0 && !ctOK {
+		return res, fmt.Errorf("certwatch: %s", strings.Join(warnings, "; "))
+	}
+	res.Warning = strings.Join(warnings, "; ")
 	return res, nil
+}
+
+// newestNotBefore is the latest issue date among entries (zero if none parse).
+func newestNotBefore(entries []crtEntry) time.Time {
+	var newest time.Time
+	for _, e := range entries {
+		if nb, err := time.Parse("2006-01-02T15:04:05", e.NotBefore); err == nil && nb.After(newest) {
+			newest = nb
+		}
+	}
+	return newest
 }
 
 // query asks crt.sh for certificates whose identity contains term. crt.sh is
 // a shared free service that answers 404/429/502 under load, so transient
-// failures are retried with backoff. Expired certificates are filtered by
-// classify's date window rather than crt.sh's "exclude" option, which makes
-// the query noticeably more likely to fail.
+// failures are retried with backoff. "exclude=expired" is required: without
+// it crt.sh answers broad terms from a truncated set of old certificates
+// (measured December 2026: newest certificate for %paypal% from 2016; with
+// it, 1,301 current certificates).
 func (c *CertWatch) query(ctx context.Context, client *http.Client, term string) ([]crtEntry, error) {
 	q := url.Values{}
 	q.Set("q", "%"+term+"%")
 	q.Set("output", "json")
+	q.Set("exclude", "expired")
 	// crt.sh is slow for broad terms; give it far longer than the default.
 	cl := *client
 	cl.Timeout = 3 * time.Minute

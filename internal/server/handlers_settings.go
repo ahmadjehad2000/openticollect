@@ -65,6 +65,7 @@ var settingGroups = []struct {
 		{Env: "TELEGRAM_PROXY", Label: "Telegram proxy (socks5h://, http://, or tor) for networks that block t.me", Kind: "text"},
 		{Env: "ONION_URLS", Label: ".onion watchlist (comma-separated)", Kind: "text"},
 		{Env: "ENABLE_AHMIA", Label: "Ahmia dark-web search", Kind: "bool", Default: "true"},
+		{Env: "PASTEBIN_SCRAPE", Label: "Use Pastebin's scraping API (needs PRO and an allowlisted IP)", Kind: "bool", Default: "false"},
 		{Env: "TELEGRAM_DISCOVERY", Label: "Telegram channel auto-discovery", Kind: "bool", Default: "true"},
 		{Env: "TELEGRAM_DISCOVER_MAX", Label: "Telegram discovered-channel cap", Kind: "text"},
 		{Env: "TELEGRAM_BACKFILL_PAGES", Label: "Telegram backfill pages for new channels", Kind: "text"},

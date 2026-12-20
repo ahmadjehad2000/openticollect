@@ -65,7 +65,11 @@ func (s *Server) collectorStatus(c collectors.Collector) models.SourceStatus {
 		st.Status = "enabled"
 	}
 	if run, err := s.store.LatestRun(c.Name()); err == nil && run != nil {
-		st.LastError = run.Error
+		if run.OK {
+			st.Warning = run.Error // an OK run's message is a partial-failure warning
+		} else {
+			st.LastError = run.Error
+		}
 		if run.FinishedAt != nil {
 			st.LastRun = run.FinishedAt
 		} else {
@@ -77,6 +81,16 @@ func (s *Server) collectorStatus(c collectors.Collector) models.SourceStatus {
 	}
 	if t, ok := s.sched.Running(c.Name()); ok {
 		st.RunningSince = &t
+	}
+	if reason, err := s.store.SourceDisabledReason(c.Name()); err == nil && reason != "" {
+		st.PausedReason = reason
+		st.Status = "paused"
+	}
+	if runs, err := s.store.RecentRuns(c.Name(), 20); err == nil {
+		st.Degraded = degradedReason(runs)
+	}
+	if st.Degraded == "" && st.Warning != "" {
+		st.Degraded = st.Warning
 	}
 	if rate, runs, err := s.store.SourceHealth(c.Name(), 20); err == nil {
 		st.SuccessRate = rate
@@ -135,6 +149,12 @@ func (s *Server) handleSourceTest(w http.ResponseWriter, r *http.Request) {
 	if runErr != nil {
 		w.Write([]byte(`<span class="status-err">failed: ` +
 			template.HTMLEscapeString(runErr.Error()) + `</span>`))
+		return
+	}
+	if res.Warning != "" {
+		w.Write([]byte(fmt.Sprintf(
+			`<span class="status-warn">partly ok — %d items fetched, %d matches; %s</span>`,
+			res.ItemsFetched, len(res.Findings), template.HTMLEscapeString(res.Warning))))
 		return
 	}
 	w.Write([]byte(fmt.Sprintf(

@@ -9,10 +9,11 @@ import (
 )
 
 type dashboardData struct {
-	KPIs     kpiData
-	Recent   []models.Finding
-	Activity []activityItem
-	Err      string
+	KPIs      kpiData
+	Recent    []models.Finding
+	Activity  []activityItem
+	Attention []attentionItem
+	Err       string
 }
 
 type kpiData struct {
@@ -20,7 +21,7 @@ type kpiData struct {
 	OpenCritical   int // critical findings awaiting triage
 	Last24h        int
 	ActiveSources  int
-	HealthySources int // active sources whose latest run succeeded
+	HealthySources int // active sources whose latest run succeeded and that need no attention
 	WatchlistSize  int
 }
 
@@ -31,6 +32,9 @@ type activityItem struct {
 	LastRun *time.Time
 	// RunningSince is set while a scheduled run is in progress.
 	RunningSince *time.Time
+	// Attention is "paused", "failing" or "degraded" when the source is on
+	// the Needs attention list.
+	Attention string
 }
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
@@ -60,8 +64,13 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		d.Recent = recent
 	}
 
+	d.Attention = s.needsAttention()
+	attention := map[string]string{}
+	for _, a := range d.Attention {
+		attention[a.Name] = a.Kind
+	}
 	for _, c := range s.cols {
-		item := activityItem{Name: c.Name()}
+		item := activityItem{Name: c.Name(), Attention: attention[c.Name()]}
 		if t, ok := s.sched.Running(c.Name()); ok {
 			item.RunningSince = &t
 		}
@@ -77,7 +86,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 			if item.LastRun == nil {
 				item.LastRun = &run.StartedAt
 			}
-			if active && run.OK {
+			if active && run.OK && item.Attention == "" {
 				d.KPIs.HealthySources++
 			}
 		}

@@ -50,6 +50,11 @@ func RunTimeout(c Collector, def time.Duration) time.Duration {
 type Result struct {
 	ItemsFetched int
 	Findings     []models.Finding
+	// Warning reports a run that worked only in part: one of several sites
+	// failed, or the upstream answered with stale data. The run is recorded
+	// as OK (its findings are kept and it never counts towards auto-pause),
+	// and the warning marks the source degraded in the UI.
+	Warning string
 }
 
 // userAgent is sent on every request. It defaults to the openTIcollect

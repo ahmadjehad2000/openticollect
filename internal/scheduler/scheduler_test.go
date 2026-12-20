@@ -9,6 +9,7 @@ import (
 
 	"openticollect/internal/collectors"
 	"openticollect/internal/config"
+	"openticollect/internal/models"
 	"openticollect/internal/notifier"
 	"openticollect/internal/store"
 )
@@ -102,5 +103,39 @@ func TestRunningIsReportedDuringARunOnly(t *testing.T) {
 	}
 	if _, ok := s.Running("stub"); ok || len(s.RunningNames()) != 0 {
 		t.Fatal("collector still reported running after its run finished")
+	}
+}
+
+// warnCollector finds one paste but reports that one of its sites failed.
+type warnCollector struct{ stubCollector }
+
+func (warnCollector) Run(context.Context, collectors.Input) (collectors.Result, error) {
+	return collectors.Result{
+		ItemsFetched: 1,
+		Findings: []models.Finding{{Source: "stub", SourceURL: "https://p.test/1", MatchedKeyword: "acme",
+			Severity: "warn", Excerpt: "acme", Hash: "warn-1", Status: "new"}},
+		Warning: "pastebin: no paste links",
+	}, nil
+}
+
+// A partly working run keeps its findings and is recorded OK with its
+// warning, so it shows as degraded without counting towards auto-pause.
+func TestPartialRunKeepsFindingsAndWarning(t *testing.T) {
+	c := warnCollector{}
+	s, st := newTestScheduler(t, c)
+	for i := 0; i < quietAfterFailures+1; i++ {
+		if err := s.runCollector(context.Background(), c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run, err := st.LatestRun("stub")
+	if err != nil || run == nil || !run.OK || run.Error != "pastebin: no paste links" {
+		t.Fatalf("LatestRun() = %+v, %v; want OK with the warning", run, err)
+	}
+	if n, _ := st.CountFindings(); n != 1 {
+		t.Fatalf("findings stored = %d, want 1", n)
+	}
+	if on, _ := st.SourceEnabled("stub"); !on {
+		t.Fatal("warnings must never auto-pause a source")
 	}
 }

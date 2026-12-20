@@ -163,6 +163,8 @@ h3 { font-size: var(--t-base); margin-bottom: 8px; }
 .label { margin: 0 0 4px; font-size: var(--t-sm); color: var(--ink-dim); }
 .hint { margin: 6px 0 0; font-size: var(--t-xs); color: var(--ink-dim); }
 .hint-err { color: var(--crit); }
+.hint-warn { color: var(--warn); }
+.state-paused { color: var(--crit); }
 .table-note { margin: 0 0 10px; color: var(--ink-dim); font-size: var(--t-sm); }
 
 .card { border: 1px solid var(--line); border-radius: var(--r-surface); background: var(--surface); padding: 16px 18px; }
@@ -294,11 +296,12 @@ input.switch:checked::after { transform: translateX(16px); background: var(--bg)
 
 /* inline results returned by test / resend endpoints */
 .inline-result:empty { display: none; }
-.inline-result .status-ok, .inline-result .status-err {
+.inline-result .status-ok, .inline-result .status-err, .inline-result .status-warn {
   display: inline-block; font-size: var(--t-xs); padding: 2px 9px; border-radius: 999px;
 }
 .status-ok { color: var(--ok); background: var(--ok-soft); }
 .status-err { color: var(--crit); background: var(--crit-soft); }
+.status-warn { color: var(--warn); background: var(--warn-soft); }
 
 /* ---------- tables ---------- */
 .table-wrap { border: 1px solid var(--line); border-radius: var(--r-surface); background: var(--surface); overflow: clip; }
@@ -584,7 +587,18 @@ pre.raw-json { margin: 10px 0 0; padding: 12px; border: 1px solid var(--line); b
 /* shown when the console listens beyond loopback with no password */
 .insecure-banner {
   margin: 16px 0 0; padding: 12px 16px;
-  border: 1px solid rgba(224, 98, 98, 0.5); border-radius: var(--r-control);
-  background: rgba(224, 98, 98, 0.1); color: var(--ink); font-size: var(--t-sm);
+  border: 1px solid rgba(224, 108, 108, 0.5); border-radius: var(--r-control);
+  background: var(--crit-soft); color: var(--ink); font-size: var(--t-sm);
 }
 .insecure-banner strong { color: var(--crit); }
+
+/* dashboard: sources that are paused, failing or look blind */
+.attention { list-style: none; margin: 0 0 22px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.attention li {
+  padding: 10px 12px; border-radius: var(--r-control);
+  border: 1px solid var(--line); border-left: 3px solid var(--warn); background: var(--surface);
+}
+.attention li.attention-paused, .attention li.attention-failing { border-left-color: var(--crit); }
+.attention a { color: var(--ink); text-decoration: none; display: flex; gap: 8px; align-items: baseline; }
+.attention-kind { font-size: var(--t-xs); color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.04em; }
+.attention-detail { display: block; margin-top: 4px; font-size: var(--t-xs); color: var(--ink-dim); overflow-wrap: anywhere; }

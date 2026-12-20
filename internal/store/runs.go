@@ -60,15 +60,70 @@ func (s *Store) SourceEnabled(source string) (bool, error) {
 	return enabled, nil
 }
 
+// SetSourceEnabled is the user's switch; it clears any automatic reason.
 func (s *Store) SetSourceEnabled(source string, enabled bool) error {
+	return s.setSource(source, enabled, "")
+}
+
+// PauseSource disables a source automatically and records why, so the UI can
+// say "auto-paused" instead of looking like the user turned it off.
+func (s *Store) PauseSource(source, reason string) error {
+	return s.setSource(source, false, reason)
+}
+
+func (s *Store) setSource(source string, enabled bool, reason string) error {
 	_, err := s.db.Exec(
-		`INSERT INTO source_state(source, enabled) VALUES(?,?)
-		 ON CONFLICT(source) DO UPDATE SET enabled = excluded.enabled`,
-		source, enabled)
+		`INSERT INTO source_state(source, enabled, disabled_reason) VALUES(?,?,?)
+		 ON CONFLICT(source) DO UPDATE SET enabled = excluded.enabled,
+		   disabled_reason = excluded.disabled_reason`,
+		source, enabled, reason)
 	if err != nil {
 		return fmt.Errorf("store: set source enabled: %w", err)
 	}
 	return nil
+}
+
+// SourceDisabledReason is the automatic reason a source is off, or "".
+func (s *Store) SourceDisabledReason(source string) (string, error) {
+	var reason string
+	err := s.db.QueryRow(`SELECT disabled_reason FROM source_state WHERE source = ? AND enabled = 0`,
+		source).Scan(&reason)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("store: source disabled reason: %w", err)
+	}
+	return reason, nil
+}
+
+// RecentRuns returns a source's latest runs, newest first.
+func (s *Store) RecentRuns(source string, n int) ([]models.Run, error) {
+	rows, err := s.db.Query(
+		`SELECT id, source, started_at, finished_at, ok, items_fetched, findings_created, error
+		 FROM source_runs WHERE source = ? ORDER BY started_at DESC LIMIT ?`, source, n)
+	if err != nil {
+		return nil, fmt.Errorf("store: recent runs: %w", err)
+	}
+	defer rows.Close()
+	var out []models.Run
+	for rows.Next() {
+		var (
+			r        models.Run
+			finished sql.NullTime
+			runErr   sql.NullString
+		)
+		if err := rows.Scan(&r.ID, &r.Source, &r.StartedAt, &finished, &r.OK,
+			&r.ItemsFetched, &r.FindingsCreated, &runErr); err != nil {
+			return nil, fmt.Errorf("store: scan run: %w", err)
+		}
+		if finished.Valid {
+			r.FinishedAt = &finished.Time
+		}
+		r.Error = runErr.String
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // SourceHealth returns the success rate (0–100, integer percent) and the run
