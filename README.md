@@ -67,6 +67,21 @@ front-end build, and no API key to start.
     <td width="50%"><img src="docs/screenshots/sources-crawlers.png" alt="Sources page showing the crawler collectors with health and last run"><br><sub><b>Sources.</b> Each crawler's status, health over recent runs, and an on-demand test.</sub></td>
     <td width="50%"><img src="docs/screenshots/analytics.png" alt="Analytics: findings per day and per source"><br><sub><b>Analytics.</b> Findings per day and yield per source.</sub></td>
   </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/filters.png" alt="Findings filtered to three sources, with the sources popover open"><br><sub><b>Filters.</b> Severity applies as you click; pick sources together in one popover.</sub></td>
+    <td width="50%"><img src="docs/screenshots/bulk-triage.png" alt="Three findings selected with the floating bulk-action bar"><br><sub><b>Bulk triage.</b> Select rows and act on them together; the list updates in place.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/keywords.png" alt="Keywords page with the add form and the watchlist"><br><sub><b>Keywords.</b> Your watchlist: whole words or regular expressions, each with a severity.</sub></td>
+    <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings page with section links, effective values and a sticky save bar"><br><sub><b>Settings.</b> The configuration in effect, editable in place, with secrets masked.</sub></td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%" align="center"><img src="docs/screenshots/mobile-findings.png" alt="Findings list on a phone" width="300"><br><sub><b>On a phone.</b> The list keeps when, source, excerpt and risk on screen.</sub></td>
+    <td width="50%" align="center"><img src="docs/screenshots/mobile-drawer.png" alt="Finding drawer on a phone" width="300"><br><sub><b>Drawer on a phone.</b> Full-screen, with review actions within thumb reach.</sub></td>
+  </tr>
 </table>
 
 <sub>Screenshots use a demo dataset for Contoso, Microsoft's fictional example company. All names,
