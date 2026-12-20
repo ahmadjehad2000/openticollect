@@ -1,23 +1,23 @@
 {{define "findings_table"}}
-<form hx-post="/findings/bulk" hx-swap="none">
-<div class="bulk-bar">
-<span class="muted">With selected:</span>
-<button class="btn btn-sm" type="submit" name="action" value="reviewed">Mark reviewed</button>
-<button class="btn btn-sm" type="submit" name="action" value="suppressed">Suppress</button>
-<button class="btn btn-sm" type="submit" name="action" value="new">Restore</button>
-</div>
+<form class="findings-form" hx-post="/findings/bulk" hx-swap="none">
 <div class="table-wrap">
-<table class="data-table">
+<table class="data-table findings">
 <thead><tr>
-<th class="check-col"><input type="checkbox" id="select-all" aria-label="select all"></th>
-<th>Time</th><th>Source</th><th>Keyword</th><th>Excerpt</th><th>Severity</th><th>Risk</th><th>Status</th>
+<th class="check-col"><input type="checkbox" id="select-all" aria-label="Select all findings"></th>
+<th>When</th><th>Source</th><th>Keyword</th><th>Excerpt</th><th>Severity</th><th class="num">Risk</th>
 </tr></thead>
 <tbody>
 {{if .}}{{range .}}{{template "findings_row" .}}{{end}}{{else}}
-<tr><td colspan="8"><div class="empty">No findings to show here.</div></td></tr>
+<tr><td colspan="7"><div class="empty"><strong>Nothing to triage here.</strong><span>New matches appear as collectors run. Widen the filters or check that your keywords are enabled.</span></div></td></tr>
 {{end}}
 </tbody>
 </table>
+</div>
+<div class="bulk-bar" role="region" aria-label="Bulk actions">
+<span class="bulk-count">0 selected</span>
+<button class="btn btn-sm" type="submit" name="action" value="reviewed">{{icon "check"}} Mark reviewed</button>
+<button class="btn btn-sm" type="submit" name="action" value="suppressed">{{icon "x"}} Suppress</button>
+<button class="btn btn-sm" type="submit" name="action" value="new">{{icon "refresh"}} Restore</button>
 </div>
 </form>
 {{end}}

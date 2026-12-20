@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -18,6 +20,7 @@ type findingsData struct {
 	Findings   []models.Finding
 	Filter     filterState
 	Sources    []sourceCheck
+	SourcesOn  int    // number of sources selected in the filter
 	BasePath   string // "/findings" or "/archive"
 	RefreshURL string // current view URL, for the refresh button
 	Poll       bool   // auto-refresh is on
@@ -84,7 +87,11 @@ func (s *Server) findingList(w http.ResponseWriter, r *http.Request,
 		Page:       page,
 	}
 	for _, c := range s.cols {
-		d.Sources = append(d.Sources, sourceCheck{Name: c.Name(), Checked: contains(selected, c.Name())})
+		on := contains(selected, c.Name())
+		if on {
+			d.SourcesOn++
+		}
+		d.Sources = append(d.Sources, sourceCheck{Name: c.Name(), Checked: on})
 	}
 
 	render := func() {
@@ -147,6 +154,7 @@ func (s *Server) handleFindingStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	setTrigger(w, "toast", fmt.Sprintf("Finding #%d %s", id, statusVerb(r.FormValue("status"))))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Write([]byte(`<div id="finding-panel" hx-swap-oob="true"></div>`))
 }
@@ -162,6 +170,7 @@ func (s *Server) handleFindingsBulk(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad action", http.StatusBadRequest)
 		return
 	}
+	done := 0
 	for _, idStr := range r.PostForm["id"] {
 		id, err := strconv.ParseInt(idStr, 10, 64)
 		if err != nil {
@@ -169,11 +178,45 @@ func (s *Server) handleFindingsBulk(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := s.store.SetFindingStatus(id, action); err != nil {
 			s.log.Warn("server: bulk status update failed", "id", id, "err", err)
+			continue
 		}
+		done++
 	}
-	// The affected findings moved between the Findings and Archive lists;
-	// reload so the current view reflects it.
-	w.Header().Set("HX-Refresh", "true")
+	// The affected findings moved between the Findings and Archive lists.
+	// The client re-fetches the current view in place and confirms with a
+	// toast, instead of a full page reload.
+	setTrigger(w, "findingsChanged", bulkMessage(action, done))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// statusVerb is the past-tense label for a status change, as shown to users.
+func statusVerb(status string) string {
+	switch status {
+	case "reviewed":
+		return "marked reviewed"
+	case "suppressed":
+		return "suppressed"
+	default:
+		return "restored to active"
+	}
+}
+
+func bulkMessage(action string, n int) string {
+	if n == 0 {
+		return "No findings selected"
+	}
+	noun := "findings"
+	if n == 1 {
+		noun = "finding"
+	}
+	return fmt.Sprintf("%d %s %s", n, noun, statusVerb(action))
+}
+
+// setTrigger asks htmx to fire a client event carrying a user-facing
+// message, via the HX-Trigger response header.
+func setTrigger(w http.ResponseWriter, event, message string) {
+	b, _ := json.Marshal(map[string]map[string]string{event: {"message": message}})
+	w.Header().Set("HX-Trigger", string(b))
 }
 
 func (s *Server) handleFindingResend(w http.ResponseWriter, r *http.Request) {

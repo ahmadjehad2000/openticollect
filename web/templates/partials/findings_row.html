@@ -1,14 +1,13 @@
 {{define "findings_row"}}
-<tr id="finding-{{.ID}}" class="clickable sev-{{.Severity}}"
-    hx-get="/findings/{{.ID}}" hx-target="#finding-panel"
-    hx-swap="innerHTML show:#finding-panel:top">
-<td><input type="checkbox" class="finding-check" name="id" value="{{.ID}}" aria-label="select finding {{.ID}}"></td>
-<td class="mono">{{fmtTime .CreatedAt}}</td>
-<td>{{.Source}}</td>
-<td class="mono">{{.MatchedKeyword}}</td>
-<td>{{truncate .Excerpt 80}}</td>
-<td><span class="badge {{sevClass .Severity}}">{{.Severity}}</span></td>
-<td><span class="risk risk-{{riskBand .RiskScore}}" title="risk score {{.RiskScore}}/100">{{.RiskScore}}</span></td>
-<td><span class="badge badge-{{.Status}}">{{.Status}}</span></td>
+<tr id="finding-{{.ID}}" class="clickable sev-{{.Severity}}{{if ne .Status "new"}} is-{{.Status}}{{end}}" tabindex="0"
+    aria-label="Open finding {{.ID}}: {{.Severity}}, {{.Source}}, {{.MatchedKeyword}}"
+    hx-get="/findings/{{.ID}}" hx-target="#finding-panel" hx-swap="innerHTML">
+<td class="check-col"><input type="checkbox" class="finding-check" name="id" value="{{.ID}}" aria-label="Select finding {{.ID}}"></td>
+<td class="when" title="{{fmtTime .CreatedAt}} UTC">{{ago .CreatedAt}}</td>
+<td class="src">{{.Source}}</td>
+<td class="mono kw">{{.MatchedKeyword}}</td>
+<td class="excerpt"><span class="clamp">{{truncate .Excerpt 220}}</span></td>
+<td class="sev-cell"><span class="sev sev-{{.Severity}}">{{.Severity}}</span>{{if ne .Status "new"}} <span class="status status-{{.Status}}">{{.Status}}</span>{{end}}</td>
+<td class="num"><span class="risk risk-{{riskBand .RiskScore}}" title="Risk {{.RiskScore}} of 100">{{.RiskScore}}</span></td>
 </tr>
 {{end}}

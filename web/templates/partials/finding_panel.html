@@ -1,67 +1,81 @@
 {{define "finding_panel"}}
-<div class="panel">
-<div class="panel-head">
-<span class="badge {{sevClass .Severity}}">{{.Severity}}</span>
-<h3>Finding #{{.ID}}</h3>
-<span class="badge badge-{{.Status}}">{{.Status}}</span>
+<div class="drawer-backdrop" data-close-drawer></div>
+<article class="sheet sheet-{{.Severity}}" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+<header class="sheet-head">
+<div class="sheet-title">
+<span class="sev sev-{{.Severity}}">{{.Severity}}</span>
+<h2 id="sheet-title">Finding {{.ID}}</h2>
+<span class="status status-{{.Status}}">{{.Status}}</span>
 </div>
-<div class="panel-body">
+<button class="icon-btn" type="button" data-close-drawer aria-label="Close finding">{{icon "x"}}</button>
+</header>
 
-<div class="found-at">
-{{icon "search"}}
-<div>
-<div class="found-label">Where it was found</div>
-<div>
-<span class="found-src">{{.Source}}</span>
-{{if .SourceURL}}— <a href="{{.SourceURL}}" target="_blank" rel="noreferrer noopener">{{.SourceURL}} {{icon "external"}}</a>{{else}}<span class="muted"> — no source URL reported</span>{{end}}
-</div>
-</div>
-</div>
+<div class="sheet-body">
+<section class="risk-meter risk-{{riskBand .RiskScore}}">
+<div class="risk-figure"><span class="risk-num">{{.RiskScore}}</span><span class="risk-of">/ 100 risk</span></div>
+<svg class="risk-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
+<rect class="risk-track" x="0" y="0" width="100" height="6" rx="3"></rect>
+<rect class="risk-fill" x="0" y="0" width="{{.RiskScore}}" height="6" rx="3"></rect>
+</svg>
+</section>
 
-<dl>
-<dt>Detected</dt><dd class="mono">{{fmtTime .CreatedAt}}</dd>
-<dt>Matched keyword</dt><dd class="mono">{{.MatchedKeyword}}</dd>
-<dt>Collector</dt><dd>{{.Source}}</dd>
-<dt>Risk score</dt><dd><span class="risk risk-{{riskBand .RiskScore}}">{{.RiskScore}}</span> / 100</dd>
+<section class="found">
+<p class="label">Found on {{.Source}}</p>
+{{if .SourceURL}}<a class="found-url mono" href="{{.SourceURL}}" target="_blank" rel="noreferrer noopener" hx-boost="false">{{.SourceURL}} {{icon "external"}}</a>{{else}}<p class="muted">The collector reported no link for this match.</p>{{end}}
+</section>
+
+<dl class="facts">
+<div><dt>Detected</dt><dd title="{{fmtTime .CreatedAt}} UTC">{{ago .CreatedAt}}</dd></div>
+<div><dt>Keyword</dt><dd class="mono">{{.MatchedKeyword}}</dd></div>
+<div><dt>Collector</dt><dd>{{.Source}}</dd></div>
 </dl>
 
-<h2>Excerpt</h2>
+<section>
+<h3>Excerpt</h3>
 <div class="excerpt-box">{{.Excerpt}}</div>
+</section>
 
 {{if .Indicators}}
-<h2>Extracted indicators</h2>
-<div class="ioc-list">
-{{range .Indicators}}<span class="ioc-chip"><span class="ioc-kind">{{.Kind}}</span> <span class="mono">{{.Value}}</span></span>{{end}}
+<section>
+<h3>Indicators <span class="count">{{len .Indicators}}</span></h3>
+<div class="chips">
+{{range .Indicators}}<span class="chip"><span class="chip-kind">{{.Kind}}</span><span class="mono">{{.Value}}</span></span>{{end}}
 </div>
+</section>
 {{end}}
 
 {{if .Credentials}}
-<h2>Leaked credentials <span class="badge badge-critical">{{len .Credentials}}</span></h2>
-<table class="data-table">
+<section>
+<h3>Leaked credentials <span class="count count-crit">{{len .Credentials}}</span></h3>
+<div class="table-wrap">
+<table class="data-table compact">
 <thead><tr><th>Service</th><th>Username</th><th>Password</th></tr></thead>
 <tbody>
 {{range .Credentials}}<tr><td class="mono">{{if .Service}}{{.Service}}{{else}}—{{end}}</td><td class="mono">{{.Username}}</td><td class="mono muted">{{.Masked}}</td></tr>{{end}}
 </tbody>
 </table>
-<p class="muted">Passwords are never stored — only a redacted length/shape is shown.</p>
+</div>
+<p class="hint">Passwords are never stored. Only their length and shape are shown.</p>
+</section>
 {{end}}
 
 {{if .Raw}}
-<h2>Raw payload</h2>
-<details><summary>Show raw JSON</summary><pre class="raw-json">{{.Raw}}</pre></details>
+<details class="raw">
+<summary>Raw payload</summary>
+<pre class="raw-json">{{.Raw}}</pre>
+</details>
 {{end}}
+</div>
 
-<div class="panel-actions">
+<footer class="sheet-foot">
 {{if eq .Status "new"}}
-<button class="btn btn-sm" hx-post="/findings/{{.ID}}/status?status=reviewed" hx-target="#finding-{{.ID}}" hx-swap="outerHTML">{{icon "check"}} Mark reviewed</button>
-<button class="btn btn-sm" hx-post="/findings/{{.ID}}/status?status=suppressed" hx-target="#finding-{{.ID}}" hx-swap="outerHTML">{{icon "x"}} Suppress</button>
+<button class="btn btn-primary" hx-post="/findings/{{.ID}}/status?status=reviewed" hx-target="#finding-{{.ID}}" hx-swap="outerHTML">{{icon "check"}} Mark reviewed</button>
+<button class="btn" hx-post="/findings/{{.ID}}/status?status=suppressed" hx-target="#finding-{{.ID}}" hx-swap="outerHTML">{{icon "x"}} Suppress</button>
 {{else}}
-<button class="btn btn-sm" hx-post="/findings/{{.ID}}/status?status=new" hx-target="#finding-{{.ID}}" hx-swap="outerHTML">{{icon "refresh"}} Restore to active</button>
+<button class="btn btn-primary" hx-post="/findings/{{.ID}}/status?status=new" hx-target="#finding-{{.ID}}" hx-swap="outerHTML">{{icon "refresh"}} Restore to active</button>
 {{end}}
-<button class="btn btn-sm" hx-post="/findings/{{.ID}}/resend" hx-target="#resend-result" hx-swap="innerHTML">{{icon "refresh"}} Resend alert</button>
-<span id="resend-result" class="muted"></span>
-</div>
-
-</div>
-</div>
+<button class="btn btn-ghost" hx-post="/findings/{{.ID}}/resend" hx-target="#resend-result" hx-swap="innerHTML">Resend alert</button>
+<span id="resend-result" class="inline-result"></span>
+</footer>
+</article>
 {{end}}

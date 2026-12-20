@@ -1,9 +1,9 @@
 {{define "content"}}
 {{with .Data}}
-<div class="table-wrap">
+<div class="table-wrap scroll-x">
 <table class="data-table">
 <thead><tr>
-<th>Source</th><th>Status</th><th>Last run</th><th>Next run</th><th>Last error</th><th>Health</th><th>Enabled</th><th>Check</th>
+<th>Source</th><th>Status</th><th>Last run</th><th>Next run</th><th>Health</th><th>Enabled</th><th>Check</th>
 </tr></thead>
 <tbody>
 {{range .Sources}}{{template "source_row" .}}{{end}}

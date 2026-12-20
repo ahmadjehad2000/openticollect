@@ -2,18 +2,27 @@
 {{with .Data}}
 {{if .Err}}<div class="error-banner">{{.Err}}</div>{{end}}
 {{template "kpi" .KPIs}}
-<h2>Recent findings</h2>
+<div class="dash-grid">
+<section class="dash-main">
+<div class="section-head">
+<h2>Awaiting triage</h2>
+<a class="link" href="/findings?sort=risk">Open all by risk</a>
+</div>
 {{template "findings_table" .Recent}}
-<div id="finding-panel"></div>
-<h2>Source activity</h2>
-<div class="activity">
+</section>
+<section class="dash-side">
+<div class="section-head"><h2>Collection health</h2><a class="link" href="/sources">Sources</a></div>
+<ul class="health">
 {{range .Activity}}
-<div class="activity-item">
-<span class="dot {{if not .HasRun}}dot-idle{{else if .OK}}dot-ok{{else}}dot-err{{end}}"></span>
-<strong>{{.Name}}</strong>
-<span class="muted">{{fmtTimePtr .LastRun}}</span>
-</div>
+<li>
+<span class="dot {{if not .HasRun}}dot-idle{{else if .OK}}dot-ok{{else}}dot-err{{end}}" aria-hidden="true"></span>
+<span class="health-name">{{.Name}}</span>
+<span class="health-when" title="{{fmtTimePtr .LastRun}} UTC">{{if .HasRun}}{{if not .OK}}failed {{end}}{{agoPtr .LastRun}}{{else}}not run yet{{end}}</span>
+</li>
 {{end}}
+</ul>
+</section>
 </div>
+<div id="finding-panel" class="drawer"></div>
 {{end}}
 {{end}}

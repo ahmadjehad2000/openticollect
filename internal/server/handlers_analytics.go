@@ -6,24 +6,16 @@ import (
 	"openticollect/internal/store"
 )
 
-const (
-	chartBarH   = 22  // px per bar row
-	chartBarMax = 440 // px width of the longest bar
-)
-
 type chartBar struct {
 	Label string
 	Count int
-	Y     int // top of the bar row
-	W     int // bar width in px
-	TextY int // baseline for centred text
+	Pct   int // bar width as a percentage of the longest bar
 }
 
 type chartView struct {
-	Title  string
-	Empty  string
-	Bars   []chartBar
-	Height int
+	Title string
+	Empty string
+	Bars  []chartBar
 }
 
 type analyticsData struct {
@@ -33,7 +25,7 @@ type analyticsData struct {
 	Err      string
 }
 
-// makeChart scales a set of counts into SVG bar geometry.
+// makeChart scales a set of counts into relative bar widths.
 func makeChart(title, empty string, counts []store.Count) chartView {
 	cv := chartView{Title: title, Empty: empty}
 	max := 0
@@ -42,22 +34,15 @@ func makeChart(title, empty string, counts []store.Count) chartView {
 			max = c.Count
 		}
 	}
-	for i, c := range counts {
-		w := 0
+	for _, c := range counts {
+		pct := 0
 		if max > 0 {
-			w = c.Count * chartBarMax / max
+			pct = c.Count * 100 / max
 		}
-		if w < 2 && c.Count > 0 {
-			w = 2
+		if pct < 1 && c.Count > 0 {
+			pct = 1
 		}
-		y := i * chartBarH
-		cv.Bars = append(cv.Bars, chartBar{
-			Label: c.Label, Count: c.Count, Y: y, W: w, TextY: y + chartBarH/2 + 4,
-		})
-	}
-	cv.Height = len(cv.Bars) * chartBarH
-	if cv.Height == 0 {
-		cv.Height = chartBarH
+		cv.Bars = append(cv.Bars, chartBar{Label: c.Label, Count: c.Count, Pct: pct})
 	}
 	return cv
 }

@@ -1,41 +1,53 @@
 {{define "content"}}
 {{with .Data}}
 {{if .Err}}<div class="error-banner">{{.Err}}</div>{{end}}
-<form method="post" action="/settings" class="settings-form">
-{{range .Groups}}
-<h2>{{.Name}}</h2>
+<nav class="section-index" aria-label="Settings sections">
+{{range $i, $g := .Groups}}<a href="#group-{{$i}}" hx-boost="false">{{$g.Name}}</a>{{end}}
+<a href="#notifier-tests" hx-boost="false">Test notifications</a>
+</nav>
+<form method="post" action="/settings" class="settings-form" hx-boost="false">
+{{range $i, $g := .Groups}}
+<section class="settings-group" id="group-{{$i}}">
+<h2>{{$g.Name}}</h2>
 <div class="settings-grid">
-{{range .Fields}}
-<label class="setting-row">
+{{range $g.Fields}}
+<label class="setting-row{{if eq .Kind "bool"}} setting-switch{{end}}">
 <span class="setting-label">{{.Label}}</span>
 {{if eq .Kind "select"}}
 {{$cur := .Value}}
 <select name="{{.Env}}">{{range .Options}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select>
 {{else if eq .Kind "bool"}}
-<span class="setting-bool"><input type="checkbox" name="{{.Env}}" value="true"{{if .On}} checked{{end}}> enabled</span>
+<input class="switch" type="checkbox" name="{{.Env}}" value="true"{{if .On}} checked{{end}}>
 {{else if .Secret}}
-<input type="password" name="{{.Env}}" placeholder="{{.Masked}} · blank keeps current" autocomplete="off">
+<span class="secret-field">
+<input type="password" name="{{.Env}}" placeholder="{{if eq .Masked "(not set)"}}Not set{{else}}Set, ends {{.Masked}}. Leave blank to keep{{end}}" autocomplete="off">
+<span class="pill{{if ne .Masked "(not set)"}} pill-ok{{end}}">{{if eq .Masked "(not set)"}}Not set{{else}}Set{{end}}</span>
+</span>
 {{else}}
 <input type="text" name="{{.Env}}" value="{{.Value}}" autocomplete="off" spellcheck="false">
 {{end}}
+<span class="setting-env mono">{{.Env}}</span>
 </label>
 {{end}}
 </div>
+</section>
 {{end}}
-<div class="form-row">
-<button class="btn btn-primary" type="submit">Save &amp; restart</button>
-<span class="muted">Saving applies the configuration and restarts the service.</span>
+<div class="save-bar">
+<span>Saving applies the configuration and restarts openTIcollect.</span>
+<button class="btn btn-primary" type="submit">Save and restart</button>
 </div>
 </form>
 
-<h2>Notifier tests</h2>
-<div class="form-row">
+<section class="settings-group" id="notifier-tests">
+<h2>Test notifications</h2>
+<div class="card test-row">
 <button class="btn" type="button" hx-post="/settings/test-webhook" hx-target="#webhook-result" hx-swap="innerHTML">Send test webhook</button>
-<span id="webhook-result" class="muted"></span>
+<span id="webhook-result" class="inline-result"></span>
 </div>
-<div class="form-row">
+<div class="card test-row">
 <button class="btn" type="button" hx-post="/settings/test-email" hx-target="#email-result" hx-swap="innerHTML">Send test email</button>
-<span id="email-result" class="muted"></span>
+<span id="email-result" class="inline-result"></span>
 </div>
+</section>
 {{end}}
 {{end}}

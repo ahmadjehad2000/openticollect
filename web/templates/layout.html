@@ -4,23 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta name="htmx-config" content='{"includeIndicatorStyles":false}'>
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"globalViewTransitions":true}'>
 <title>{{.Title}} · openTIcollect</title>
 <link rel="icon" href="/static/favicon.svg">
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/htmx.min.js" defer></script>
 <script src="/static/app.js" defer></script>
 </head>
-<body>
+<body hx-boost="true" hx-indicator="#progress">
+<div id="progress" class="progress" aria-hidden="true"></div>
+<div class="app">
 {{template "nav" .}}
-<main class="container">
+<main class="main">
 <header class="page-head">
+<div class="page-title">
 <h1>{{.Heading}}</h1>
-{{if .Description}}<p class="muted">{{.Description}}</p>{{end}}
+{{if .Description}}<p>{{.Description}}</p>{{end}}
+</div>
+<div class="page-actions">{{block "actions" .}}{{end}}</div>
 </header>
 <div id="main">
 {{block "content" .}}{{end}}
 </div>
 </main>
+</div>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
 </body>
 </html>
