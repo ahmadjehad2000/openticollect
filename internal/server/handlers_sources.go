@@ -24,6 +24,7 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "sources", pageData{
 		Nav: "sources", Title: "Sources", Heading: "Sources",
 		Description: "Collector status and scheduling.", Data: d,
+		AutoRefresh: true,
 	})
 }
 
@@ -73,6 +74,9 @@ func (s *Server) collectorStatus(c collectors.Collector) models.SourceStatus {
 	}
 	if t, ok := s.sched.NextRun(c.Name()); ok {
 		st.NextRun = &t
+	}
+	if t, ok := s.sched.Running(c.Name()); ok {
+		st.RunningSince = &t
 	}
 	if rate, runs, err := s.store.SourceHealth(c.Name(), 20); err == nil {
 		st.SuccessRate = rate

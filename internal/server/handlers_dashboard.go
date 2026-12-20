@@ -29,6 +29,8 @@ type activityItem struct {
 	HasRun  bool
 	OK      bool
 	LastRun *time.Time
+	// RunningSince is set while a scheduled run is in progress.
+	RunningSince *time.Time
 }
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
@@ -60,6 +62,9 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 
 	for _, c := range s.cols {
 		item := activityItem{Name: c.Name()}
+		if t, ok := s.sched.Running(c.Name()); ok {
+			item.RunningSince = &t
+		}
 		enabled, _ := s.store.SourceEnabled(c.Name())
 		active := c.Enabled(s.cfg) && enabled
 		if active {
@@ -85,5 +90,6 @@ func (s *Server) renderDashboard(w http.ResponseWriter, d dashboardData) {
 	s.render(w, "dashboard", pageData{
 		Nav: "", Title: "Dashboard", Heading: "Dashboard",
 		Description: "What needs attention now, and how collection is running.", Data: d,
+		AutoRefresh: true,
 	})
 }

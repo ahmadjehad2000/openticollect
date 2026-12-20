@@ -144,8 +144,85 @@
     toast("Could not reach openTIcollect. Check that it is still running.", "error");
   });
 
+  // ---- live updates ----
+  // Every 30s, while live: refresh the sidebar pulse (running collectors and
+  // the new-findings badge), and re-fetch the page body on pages marked
+  // data-autorefresh. A cycle is skipped whenever a refresh would get in the
+  // way: the drawer is open, rows are ticked, a field has focus, a popover is
+  // open, a request is in flight, a test result just arrived, the user just
+  // interacted, or the tab is hidden. Paused is remembered per browser.
+  var LIVE_KEY = "otc-live", POLL_MS = 30000, QUIET_MS = 4000, RESULT_MS = 60000;
+  var lastInput = 0, lastResult = 0, lastPoll = Date.now();
+
+  function liveOn() {
+    try { return localStorage.getItem(LIVE_KEY) !== "off"; } catch (e) { return true; }
+  }
+
+  function paintLive() {
+    var on = liveOn();
+    document.querySelectorAll("[data-live-toggle]").forEach(function (b) {
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.title = on ? "Pause automatic updates" : "Resume automatic updates";
+      var dot = b.querySelector(".live-dot");
+      if (dot) dot.classList.toggle("live", on);
+      var label = b.querySelector(".pulse-state");
+      if (label) label.textContent = on ? "Live" : "Paused";
+    });
+  }
+
+  function busy() {
+    var now = Date.now();
+    if (now - lastInput < QUIET_MS || now - lastResult < RESULT_MS) return true;
+    if (drawerOpen()) return true;
+    if (document.querySelector(".finding-check:checked, details.popover[open], .htmx-request")) return true;
+    var a = document.activeElement;
+    if (a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return true;
+    return false;
+  }
+
+  function poll() {
+    if (!window.htmx || !liveOn() || document.hidden) return;
+    lastPoll = Date.now();
+    // Decide before sending anything: our own pulse request would otherwise
+    // count as "a request in flight" and block the page refresh.
+    var main = document.getElementById("main");
+    var refreshMain = main && main.hasAttribute("data-autorefresh") && !busy();
+    var src = document.getElementById("poll-source");
+    var opts = { source: src || undefined, swap: "outerHTML transition:false" };
+    if (document.getElementById("pulse-detail")) {
+      htmx.ajax("GET", "/pulse", Object.assign({ target: "#pulse-detail" }, opts));
+    }
+    if (refreshMain) {
+      htmx.ajax("GET", window.location.pathname + window.location.search,
+        Object.assign({ target: "#main", select: "#main" }, opts));
+    }
+  }
+
+  setInterval(poll, POLL_MS);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && Date.now() - lastPoll >= POLL_MS) poll();
+  });
+  ["pointerdown", "keydown", "wheel"].forEach(function (t) {
+    document.addEventListener(t, function () { lastInput = Date.now(); }, { passive: true, capture: true });
+  });
+  document.addEventListener("htmx:afterSwap", function (e) {
+    var t = e.detail && e.detail.target;
+    if (t && t.classList && t.classList.contains("inline-result")) lastResult = Date.now();
+  });
+  document.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest && e.target.closest("[data-live-toggle]");
+    if (!b) return;
+    var on = !liveOn();
+    try { localStorage.setItem(LIVE_KEY, on ? "on" : "off"); } catch (err) { /* private mode */ }
+    paintLive();
+    toast(on ? "Live updates on: refreshing every 30 seconds" : "Live updates paused");
+    if (on) poll();
+  });
+  paintLive();
+
   // After a page swap, reset per-view UI state.
   document.addEventListener("htmx:afterSettle", function () {
+    paintLive();
     document.querySelectorAll(".findings-form").forEach(updateBulk);
     var p = panel();
     if (p && p.firstElementChild) {

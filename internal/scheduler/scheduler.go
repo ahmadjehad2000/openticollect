@@ -9,6 +9,7 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
@@ -46,6 +47,7 @@ type Scheduler struct {
 
 	mu      sync.Mutex
 	nextRun map[string]time.Time
+	running map[string]time.Time // collectors mid-run, by start time
 }
 
 func New(cfg *config.Config, st *store.Store, n *notifier.Notifier,
@@ -58,6 +60,7 @@ func New(cfg *config.Config, st *store.Store, n *notifier.Notifier,
 		cfg: cfg, store: st, notifier: n, collectors: cols, correlator: corr,
 		http: httpClient, tor: tor, log: log,
 		nextRun: make(map[string]time.Time),
+		running: make(map[string]time.Time),
 	}
 }
 
@@ -103,6 +106,37 @@ func (s *Scheduler) NextRun(name string) (time.Time, bool) {
 	defer s.mu.Unlock()
 	t, ok := s.nextRun[name]
 	return t, ok
+}
+
+// Running reports whether a collector is mid-run now, and since when, for the
+// live status on the Sources page and dashboard.
+func (s *Scheduler) Running(name string) (time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.running[name]
+	return t, ok
+}
+
+// RunningNames lists the collectors running now, sorted.
+func (s *Scheduler) RunningNames() []string {
+	s.mu.Lock()
+	names := make([]string, 0, len(s.running))
+	for n := range s.running {
+		names = append(names, n)
+	}
+	s.mu.Unlock()
+	sort.Strings(names)
+	return names
+}
+
+func (s *Scheduler) setRunning(name string, since time.Time, on bool) {
+	s.mu.Lock()
+	if on {
+		s.running[name] = since
+	} else {
+		delete(s.running, name)
+	}
+	s.mu.Unlock()
 }
 
 func (s *Scheduler) setNextRun(name string, t time.Time) {
@@ -160,7 +194,9 @@ func (s *Scheduler) runCollector(ctx context.Context, c collectors.Collector) er
 	}
 
 	started := time.Now()
+	s.setRunning(c.Name(), started, true)
 	res, runErr := safeRun(c, runCtx, in)
+	s.setRunning(c.Name(), time.Time{}, false)
 	finished := time.Now()
 
 	// A run cut short because the scheduler is stopping (shutdown or a

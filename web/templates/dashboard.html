@@ -15,9 +15,10 @@
 <ul class="health">
 {{range .Activity}}
 <li>
-<span class="dot {{if not .HasRun}}dot-idle{{else if .OK}}dot-ok{{else}}dot-err{{end}}" aria-hidden="true"></span>
+<span class="dot {{if .RunningSince}}dot-run{{else if not .HasRun}}dot-idle{{else if .OK}}dot-ok{{else}}dot-err{{end}}" aria-hidden="true"></span>
 <span class="health-name">{{.Name}}</span>
-<span class="health-when" title="{{fmtTimePtr .LastRun}} UTC">{{if .HasRun}}{{if not .OK}}failed {{end}}{{agoPtr .LastRun}}{{else}}not run yet{{end}}</span>
+{{if .RunningSince}}<span class="health-when running" title="Started {{fmtTimePtr .RunningSince}} UTC">running · {{elapsed .RunningSince}}</span>
+{{else}}<span class="health-when" title="{{fmtTimePtr .LastRun}} UTC">{{if .HasRun}}{{if not .OK}}failed {{end}}{{agoPtr .LastRun}}{{else}}not run yet{{end}}</span>{{end}}
 </li>
 {{end}}
 </ul>

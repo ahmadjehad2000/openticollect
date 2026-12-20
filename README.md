@@ -69,6 +69,7 @@ without losing your place.
 | **Triage drawer** | A finding opens beside the list. It shows the risk score, source link, excerpt, extracted indicators, and leaked credentials with passwords masked. One click marks it reviewed or suppressed, and the list updates in place. |
 | **Fast filters** | Severity, risk floor, and sort order apply as you click. Choose several sources at once in one popover. |
 | **Bulk triage** | Tick rows and a floating bar acts on all of them at once. |
+| **Live updates** | Dashboard, Findings, Archive, and Sources refresh themselves every 30 seconds, and the sidebar shows which collectors are running right now. A refresh waits while you are working (drawer open, rows ticked, typing, a filter open) and pauses in background tabs. One switch pauses it, remembered per browser. Collectors keep their own schedules: the 30 seconds is the console, not the crawl rate. |
 | **Keyboard** | On Findings, `j` and `k` move between rows, `Enter` opens one, and `Esc` closes it. |
 | **Phones** | The sidebar folds into a menu, the list keeps time, source, excerpt, and risk on screen, and the drawer opens full-screen with its actions in thumb reach. |
 
@@ -110,7 +111,7 @@ without losing your place.
 | Archive | reviewed and suppressed findings, which can be restored |
 | Correlation | correlated alerts and custom correlation rules |
 | Analytics | findings over time, yield per source, and the indicator mix |
-| Sources | status, last error, health, and next run for each collector; test any source on demand |
+| Sources | live status (running now and for how long), last error, health, and next run for each collector; test any source on demand |
 | Keywords | your watchlist: literal or regex, each with a severity, enabled or paused |
 | Settings | the configuration in effect, with secrets masked, editable in place |
 | Logs | recent application logs |

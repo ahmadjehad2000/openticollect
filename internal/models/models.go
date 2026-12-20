@@ -74,6 +74,8 @@ type SourceStatus struct {
 	MissingEnv  []string
 	SuccessRate int // 0–100 over recent runs
 	Runs        int // number of recent runs the rate is based on
+	// RunningSince is set while a scheduled run is in progress.
+	RunningSince *time.Time
 }
 
 // SeverityRank orders severities for notifier gating. Unknown => 0.

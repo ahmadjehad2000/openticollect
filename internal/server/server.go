@@ -19,10 +19,13 @@ import (
 	"openticollect/web"
 )
 
-// NextRunner reports a collector's next scheduled run; *scheduler.Scheduler
-// satisfies it. Kept minimal so handlers are testable without a live scheduler.
+// NextRunner reports a collector's next scheduled run and whether it is
+// running now; *scheduler.Scheduler satisfies it. Kept minimal so handlers are
+// testable without a live scheduler.
 type NextRunner interface {
 	NextRun(name string) (time.Time, bool)
+	Running(name string) (time.Time, bool)
+	RunningNames() []string
 }
 
 type Server struct {
@@ -49,7 +52,27 @@ type pageData struct {
 	Nav         string // active nav item id
 	Auth        bool   // basic auth configured
 	NewCount    int    // findings awaiting triage, shown in the sidebar
+	Pulse       pulseData
+	AutoRefresh bool // the page re-fetches its content every 30s while live
 	Data        any
+}
+
+// pulseData is the sidebar's live status line.
+type pulseData struct {
+	Running []string
+	Updated time.Time
+}
+
+func (s *Server) pulse() pulseData {
+	return pulseData{Running: s.sched.RunningNames(), Updated: time.Now()}
+}
+
+func (s *Server) newCount() int {
+	_, n, err := s.store.ListFindings(store.FindingFilter{Statuses: []string{"new"}, Limit: 1})
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // New builds a Server, parsing all templates up front.
@@ -103,6 +126,8 @@ func (s *Server) funcMap() template.FuncMap {
 		"riskBand":      risk.Band,
 		"ago":           ago,
 		"agoPtr":        agoPtr,
+		"navCount":      func(n int) navCount { return navCount{N: n} },
+		"elapsed":       elapsed,
 	}
 }
 
@@ -110,11 +135,8 @@ func (s *Server) funcMap() template.FuncMap {
 // error never produces a partially-written response.
 func (s *Server) render(w http.ResponseWriter, page string, d pageData) {
 	d.Auth = s.cfg.BasicAuthUser != "" && s.cfg.BasicAuthPass != ""
-	if _, n, err := s.store.ListFindings(store.FindingFilter{
-		Statuses: []string{"new"}, Limit: 1,
-	}); err == nil {
-		d.NewCount = n
-	}
+	d.NewCount = s.newCount()
+	d.Pulse = s.pulse()
 	tmpl, ok := s.pages[page]
 	if !ok {
 		s.log.Error("server: unknown page", "page", page)
@@ -151,6 +173,7 @@ func (s *Server) routes() {
 		w.Write([]byte("ok"))
 	})
 
+	mux.HandleFunc("GET /pulse", s.handlePulse)
 	mux.HandleFunc("GET /{$}", s.handleDashboard)
 	mux.HandleFunc("GET /findings", s.handleFindings)
 	mux.HandleFunc("GET /archive", s.handleArchive)
@@ -211,6 +234,22 @@ func truncate(s string, n int) string {
 
 // ago renders t relative to now: "just now", "5 min ago", "in 3 h".
 // Older than a week falls back to the date.
+// elapsed renders how long a run has been going: "8s", "3 min 20s", "1 h 4 min".
+func elapsed(since *time.Time) string {
+	if since == nil {
+		return ""
+	}
+	d := time.Since(*since).Round(time.Second)
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%d min %ds", int(d.Minutes()), int(d.Seconds())%60)
+	default:
+		return fmt.Sprintf("%d h %d min", int(d.Hours()), int(d.Minutes())%60)
+	}
+}
+
 func ago(t time.Time) string {
 	if t.IsZero() {
 		return "—"
@@ -263,4 +302,30 @@ func fmtTimePtr(t *time.Time) string {
 		return "—"
 	}
 	return fmtTime(*t)
+}
+
+// navCount feeds the sidebar's new-findings badge; OOB marks it for an htmx
+// out-of-band swap when it rides along with the pulse.
+type navCount struct {
+	N   int
+	OOB bool
+}
+
+// handlePulse returns the sidebar's live status line, plus the new-findings
+// badge as an out-of-band swap, for the 30-second live poll.
+func (s *Server) handlePulse(w http.ResponseWriter, r *http.Request) {
+	var buf bytes.Buffer
+	if err := s.partials.ExecuteTemplate(&buf, "pulse_detail", s.pulse()); err != nil {
+		s.log.Error("server: render pulse failed", "err", err)
+		http.Error(w, "render error", http.StatusInternalServerError)
+		return
+	}
+	if err := s.partials.ExecuteTemplate(&buf, "nav_count", navCount{N: s.newCount(), OOB: true}); err != nil {
+		s.log.Error("server: render nav count failed", "err", err)
+		http.Error(w, "render error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	io.Copy(w, &buf)
 }

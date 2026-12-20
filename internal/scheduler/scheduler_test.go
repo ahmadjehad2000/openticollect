@@ -69,3 +69,38 @@ func TestRealFailureIsRecorded(t *testing.T) {
 		t.Fatalf("LatestRun() = %+v, %v; want a recorded failed run", run, err)
 	}
 }
+
+// gateCollector blocks in Run until release is closed, signalling entered.
+type gateCollector struct {
+	stubCollector
+	entered, release chan struct{}
+}
+
+func (g gateCollector) Run(ctx context.Context, _ collectors.Input) (collectors.Result, error) {
+	close(g.entered)
+	<-g.release
+	return collectors.Result{}, nil
+}
+
+func TestRunningIsReportedDuringARunOnly(t *testing.T) {
+	g := gateCollector{entered: make(chan struct{}), release: make(chan struct{})}
+	s, _ := newTestScheduler(t, g)
+
+	done := make(chan error, 1)
+	go func() { done <- s.runCollector(context.Background(), g) }()
+	<-g.entered
+
+	if since, ok := s.Running("stub"); !ok || since.IsZero() {
+		t.Fatalf("Running(stub) = %v, %v during a run; want a start time", since, ok)
+	}
+	if got := s.RunningNames(); len(got) != 1 || got[0] != "stub" {
+		t.Fatalf("RunningNames() = %v during a run", got)
+	}
+	close(g.release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.Running("stub"); ok || len(s.RunningNames()) != 0 {
+		t.Fatal("collector still reported running after its run finished")
+	}
+}
