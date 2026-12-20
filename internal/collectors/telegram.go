@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"sort"
@@ -45,10 +46,21 @@ type Telegram struct {
 	pause         time.Duration
 	searchEvery   time.Duration
 	maxQueries    int
+
+	// proxy replaces Input.HTTP when TELEGRAM_PROXY is set; proxyErr holds a
+	// bad setting so every run reports it instead of silently going direct.
+	proxy    *http.Client
+	proxyErr error
 }
 
 func NewTelegram(cfg *config.Config) *Telegram {
+	proxy, proxyErr := ProxyClient(cfg.TelegramProxy, cfg.TorProxy)
+	if proxyErr != nil {
+		proxyErr = fmt.Errorf("telegram: TELEGRAM_PROXY: %w", proxyErr)
+	}
 	return &Telegram{
+		proxy:         proxy,
+		proxyErr:      proxyErr,
 		channels:      cfg.TelegramChannels,
 		baseURL:       "https://t.me",
 		backfillPages: cfg.TelegramBackfillPages,
@@ -123,6 +135,12 @@ type tgPage struct {
 }
 
 func (tg *Telegram) Run(ctx context.Context, in Input) (Result, error) {
+	if tg.proxyErr != nil {
+		return Result{}, tg.proxyErr
+	}
+	if tg.proxy != nil {
+		in.HTTP = tg.proxy
+	}
 	m := matcher.New(in.Keywords)
 	st := stateOf(in)
 
@@ -212,7 +230,11 @@ feed:
 	}
 
 	if fetched == 0 && len(targets) > 0 {
-		return res, fmt.Errorf("telegram: no channels could be fetched")
+		if tg.proxy == nil {
+			return res, fmt.Errorf("telegram: no channels could be fetched; " +
+				"if this network blocks t.me, set TELEGRAM_PROXY")
+		}
+		return res, fmt.Errorf("telegram: no channels could be fetched through TELEGRAM_PROXY")
 	}
 	return res, nil
 }

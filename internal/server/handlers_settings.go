@@ -62,6 +62,7 @@ var settingGroups = []struct {
 		{Env: "RSS_FEEDS", Label: "RSS/Atom feeds (comma-separated)", Kind: "text"},
 		{Env: "TELEGRAM_CHANNELS", Label: "Telegram channels (comma-separated)", Kind: "text"},
 		{Env: "TOR_PROXY", Label: "Tor SOCKS5 proxy", Kind: "text"},
+		{Env: "TELEGRAM_PROXY", Label: "Telegram proxy (socks5h://, http://, or tor) for networks that block t.me", Kind: "text"},
 		{Env: "ONION_URLS", Label: ".onion watchlist (comma-separated)", Kind: "text"},
 		{Env: "ENABLE_AHMIA", Label: "Ahmia dark-web search", Kind: "bool", Default: "true"},
 		{Env: "TELEGRAM_DISCOVERY", Label: "Telegram channel auto-discovery", Kind: "bool", Default: "true"},
@@ -167,6 +168,10 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 			s.settingsError(w, "SMTP_PORT must be a number")
 			return
 		}
+	}
+	if err := collectors.ValidateProxySetting(r.FormValue("TELEGRAM_PROXY")); err != nil {
+		s.settingsError(w, "TELEGRAM_PROXY: "+err.Error())
+		return
 	}
 	if win := strings.TrimSpace(r.FormValue("FETCH_WINDOW_DAYS")); win != "" {
 		if n, err := strconv.Atoi(win); err != nil || n < 1 {

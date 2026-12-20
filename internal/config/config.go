@@ -53,6 +53,9 @@ type Config struct {
 	TelegramBackfillPages int  // pages walked back the first time a channel is seen
 	TelegramDiscovery     bool // follow forwards/links to find new public channels
 	TelegramDiscoverMax   int  // cap on auto-discovered channels kept
+	// TelegramProxy routes Telegram fetches through a proxy, for networks that
+	// block t.me: an http, https, socks5 or socks5h URL, or "tor" for TOR_PROXY.
+	TelegramProxy string
 
 	// Dark-web crawler.
 	OnionSearchURLs        []string // extra onion search engines, "{q}" = query
@@ -159,6 +162,7 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 		EnableAhmia: str("ENABLE_AHMIA", "true") == "true",
 
 		TelegramDiscovery: str("TELEGRAM_DISCOVERY", "true") == "true",
+		TelegramProxy:     strings.TrimSpace(getenv("TELEGRAM_PROXY")),
 
 		OnionSearchURLs:        splitList(getenv("ONION_SEARCH_URLS")),
 		DarkwebRansomwareSeeds: str("DARKWEB_RANSOMWARE_SEEDS", "true") == "true",

@@ -246,6 +246,14 @@ API key is needed.
   dropped automatically.
 - **History search.** Each keyword is searched in each channel's history. A
   keyword you add today searches every channel on the next run.
+- **Blocked networks.** Where an ISP or firewall blocks t.me (every fetch
+  ends in `TLS handshake timeout`), set `TELEGRAM_PROXY` to send only the
+  Telegram traffic through a proxy: `socks5h://127.0.0.1:40000` for
+  [Cloudflare WARP](https://developers.cloudflare.com/warp-client/) in proxy
+  mode, `tor` to reuse `TOR_PROXY`, or `socks5h://` or `http://` to a server
+  of your own. With `socks5h`, DNS is resolved by the proxy, so a poisoned
+  local resolver doesn't matter. A bad setting fails every run with the
+  reason; traffic never falls back to the blocked direct path.
 
 ### Dark web
 
@@ -335,6 +343,7 @@ changed live on the **Settings** page. The ones you are most likely to set:
 |---|---|
 | `TOR_PROXY` | SOCKS5 proxy for the dark-web crawl, e.g. `socks5://tor:9050` |
 | `TELEGRAM_CHANNELS` | seed channels (a curated default set is used when empty) |
+| `TELEGRAM_PROXY` | proxy for Telegram only, where t.me is blocked: `socks5h://…`, `http://…`, or `tor` |
 | `ONION_URLS`, `ONION_SEARCH_URLS` | your onion watchlist and extra onion search engines |
 | `DARKWEB_MAX_PAGES`, `DARKWEB_DEPTH`, `TOR_CONCURRENCY` | crawl budget, link depth, parallel fetches (300 / 2 / 6) |
 | `GITHUB_TOKEN` | enables GitHub leak search |
