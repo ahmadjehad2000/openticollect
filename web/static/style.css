@@ -506,7 +506,7 @@ pre.raw-json { margin: 10px 0 0; padding: 12px; border: 1px solid var(--line); b
 
 /* ---------- responsive ---------- */
 @media (max-width: 1360px) {
-  .dash-grid { grid-template-columns: 1fr; }
+  .dash-grid { grid-template-columns: minmax(0, 1fr); }
   .health { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 }
 @media (max-width: 1100px) {
@@ -529,6 +529,17 @@ pre.raw-json { margin: 10px 0 0; padding: 12px; border: 1px solid var(--line); b
   .sheet { top: 0; right: 0; bottom: 0; width: 100vw; border-radius: 0; border: 0; }
   .search { max-width: none; }
   .save-bar { flex-direction: column; align-items: stretch; text-align: center; }
+}
+/* Phones: keep what triage needs on screen (when, source, excerpt, risk)
+   instead of hiding it behind a sideways scroll. Keyword and severity are in
+   the drawer; the risk badge colour and the row edge still show severity. */
+@media (max-width: 600px) {
+  .findings th:nth-child(4), .findings td.kw,
+  .findings th:nth-child(6), .findings td.sev-cell { display: none; }
+  .findings .excerpt, .dash-main .findings .excerpt { min-width: 0; overflow-wrap: anywhere; }
+  .findings .when { white-space: normal; font-size: var(--t-xs); }
+  .findings td, .findings th { padding: 10px 7px; }
+  .findings .src { white-space: nowrap; font-size: var(--t-xs); }
 }
 
 /* motion only where it answers the user; none at all if they ask */
