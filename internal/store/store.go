@@ -55,6 +55,9 @@ func Open(path string) (*Store, error) {
 func migrate(db *sql.DB) error {
 	alters := []string{
 		`ALTER TABLE findings ADD COLUMN risk_score INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE source_state ADD COLUMN disabled_reason TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE keywords ADD COLUMN exclude TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE keywords ADD COLUMN sources TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, a := range alters {
 		if _, err := db.Exec(a); err != nil {

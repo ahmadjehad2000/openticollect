@@ -46,6 +46,34 @@ func watchedDomains(kws []models.Keyword) []watchedDomain {
 	return out
 }
 
+// domainKeywords is the watchlist plus one literal keyword per owned asset,
+// so a domain listed under "Domains you own" drives the same monitoring as a
+// domain keyword. Keywords come first, so their severity wins.
+func domainKeywords(in Input) []models.Keyword {
+	out := append([]models.Keyword(nil), in.Keywords...)
+	for _, a := range in.Assets {
+		if a.Kind == "owned" {
+			out = append(out, models.Keyword{Value: a.Domain, Kind: "literal", Severity: "warn", Enabled: true})
+		}
+	}
+	return out
+}
+
+// protectedDomains are the domains to defend: domain keywords and owned assets.
+func protectedDomains(in Input) []watchedDomain { return watchedDomains(domainKeywords(in)) }
+
+// knownDomains are every domain that is the user's: protected domains plus
+// defensive registrations. Hosts under them are never reported as threats.
+func knownDomains(in Input) []watchedDomain {
+	out := protectedDomains(in)
+	for _, a := range in.Assets {
+		if a.Kind == "defensive" {
+			out = append(out, watchedDomains([]models.Keyword{{Value: a.Domain, Kind: "literal", Enabled: true}})...)
+		}
+	}
+	return out
+}
+
 // registrable returns the eTLD+1 of host ("login.acme.co.uk" -> "acme.co.uk"),
 // or "" when host is not a plausible DNS name.
 func registrable(host string) string {

@@ -24,14 +24,37 @@ import (
 	"openticollect/internal/version"
 )
 
+// errRestart is returned by run when a settings save asks for a restart.
+var errRestart = errors.New("restart requested")
+
+// schedulerStopTimeout bounds how long shutdown waits for in-flight collector
+// runs to notice cancellation before the store is closed.
+const schedulerStopTimeout = 15 * time.Second
+
 func main() {
-	if err := run(); err != nil {
-		slog.Error("startup failed", "err", err)
-		os.Exit(1)
+	if len(os.Args) > 1 && (os.Args[1] == "-version" || os.Args[1] == "--version" || os.Args[1] == "version") {
+		fmt.Println(version.String())
+		return
+	}
+	// The log buffer outlives restarts so the Logs page keeps its history.
+	logs := logbuf.New(500)
+	for {
+		err := run(logs)
+		if errors.Is(err, errRestart) {
+			// Restart in-process: run builds config, store, scheduler and server
+			// again from scratch. This works the same on every OS (Windows has
+			// no exec), keeps the PID, and so does not confuse service managers.
+			continue
+		}
+		if err != nil {
+			slog.Error("startup failed", "err", err)
+			os.Exit(1)
+		}
+		return
 	}
 }
 
-func run() error {
+func run(logs *logbuf.Buffer) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
@@ -39,6 +62,12 @@ func run() error {
 
 	st, err := store.Open(cfg.DatabasePath)
 	if err != nil {
+		if uid := os.Getuid(); uid > 0 {
+			// The usual cause in Docker: a bind-mounted directory owned by
+			// root while the container runs as uid 10001.
+			return fmt.Errorf("store: %w (check that the directory of %s is writable by uid %d)",
+				err, cfg.DatabasePath, uid)
+		}
 		return fmt.Errorf("store: %w", err)
 	}
 	defer st.Close()
@@ -59,12 +88,16 @@ func run() error {
 		}
 	}
 
-	logs := logbuf.New(500)
 	log := slog.New(logs.Handler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: logLevel(cfg.LogLevel),
 	})))
 	slog.SetDefault(log)
-	log.Info("starting openTIcollect", "version", version.Version, "addr", cfg.ListenAddr)
+	log.Info("starting openTIcollect", "version", version.Version, "addr", cfg.ListenAddr, "tls", cfg.TLS())
+	if cfg.ExposedWithoutAuth() {
+		log.Warn("SECURITY: listening on " + cfg.ListenAddr + " with no password. Anyone who can reach " +
+			"this port can read leaked credentials and change alert routing. Set BASIC_AUTH_USER and " +
+			"BASIC_AUTH_PASS, or bind LISTEN_ADDR to 127.0.0.1.")
+	}
 	collectors.SetUserAgent(cfg.UserAgent)
 
 	var sinks []notifier.Sink
@@ -110,45 +143,69 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	go sched.Run(ctx)
+	schedCtx, stopSched := context.WithCancel(ctx)
+	defer stopSched()
+	schedDone := make(chan struct{})
+	go func() {
+		defer close(schedDone)
+		sched.Run(schedCtx)
+	}()
 
 	httpSrv := &http.Server{Addr: cfg.ListenAddr, Handler: srv}
 
-	// A settings save persists overrides to the DB then calls this to
-	// re-exec the binary so the new configuration is applied cleanly.
+	// A settings save persists overrides to the DB, then calls this. run then
+	// winds everything down and returns errRestart, and main runs it again so
+	// the new configuration is applied cleanly.
+	restartReq := make(chan struct{}, 1)
 	srv.SetRestart(func() {
 		time.Sleep(700 * time.Millisecond) // let the HTTP response flush
-		log.Info("restarting to apply settings")
-		shutCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		_ = httpSrv.Shutdown(shutCtx)
-		cancel()
-		_ = st.Close()
-		exe, err := os.Executable()
-		if err != nil {
-			log.Error("restart: cannot resolve executable", "err", err)
-			os.Exit(1)
-		}
-		if err := syscall.Exec(exe, os.Args, os.Environ()); err != nil {
-			log.Error("restart: exec failed", "err", err)
-			os.Exit(1)
+		select {
+		case restartReq <- struct{}{}:
+		default: // a restart is already pending
 		}
 	})
+
+	listenErr := make(chan error, 1)
 	go func() {
 		log.Info("http server listening", "addr", cfg.ListenAddr)
-		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Error("http server error", "err", err)
-			stop()
+		var err error
+		if cfg.TLS() {
+			err = httpSrv.ListenAndServeTLS(cfg.TLSCertFile, cfg.TLSKeyFile)
+		} else {
+			err = httpSrv.ListenAndServe()
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			listenErr <- err
 		}
 	}()
 
-	<-ctx.Done()
-	log.Info("shutting down")
+	var result error
+	select {
+	case <-ctx.Done():
+		log.Info("shutting down")
+	case <-restartReq:
+		log.Info("restarting to apply settings")
+		result = errRestart
+	case err := <-listenErr:
+		log.Error("http server error", "err", err)
+		result = fmt.Errorf("http: %w", err)
+	}
+
 	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := httpSrv.Shutdown(shutCtx); err != nil {
-		return fmt.Errorf("http shutdown: %w", err)
+	if err := httpSrv.Shutdown(shutCtx); err != nil && result == nil {
+		result = fmt.Errorf("http shutdown: %w", err)
 	}
-	return nil
+
+	// Stop the scheduler and wait for in-flight runs before the deferred
+	// store close, so no collector writes to a closed database.
+	stopSched()
+	select {
+	case <-schedDone:
+	case <-time.After(schedulerStopTimeout):
+		log.Warn("scheduler did not stop in time; continuing", "timeout", schedulerStopTimeout)
+	}
+	return result
 }
 
 func logLevel(s string) slog.Level {

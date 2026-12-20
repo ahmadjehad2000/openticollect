@@ -1,8 +1,11 @@
 package server
 
 import (
+	"fmt"
 	"html/template"
 	"net/http"
+	"net/mail"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -62,8 +65,10 @@ var settingGroups = []struct {
 		{Env: "RSS_FEEDS", Label: "RSS/Atom feeds (comma-separated)", Kind: "text"},
 		{Env: "TELEGRAM_CHANNELS", Label: "Telegram channels (comma-separated)", Kind: "text"},
 		{Env: "TOR_PROXY", Label: "Tor SOCKS5 proxy", Kind: "text"},
+		{Env: "TELEGRAM_PROXY", Label: "Telegram proxy (socks5h://, http://, or tor) for networks that block t.me", Kind: "text"},
 		{Env: "ONION_URLS", Label: ".onion watchlist (comma-separated)", Kind: "text"},
 		{Env: "ENABLE_AHMIA", Label: "Ahmia dark-web search", Kind: "bool", Default: "true"},
+		{Env: "PASTEBIN_SCRAPE", Label: "Use Pastebin's scraping API (needs PRO and an allowlisted IP)", Kind: "bool", Default: "false"},
 		{Env: "TELEGRAM_DISCOVERY", Label: "Telegram channel auto-discovery", Kind: "bool", Default: "true"},
 		{Env: "TELEGRAM_DISCOVER_MAX", Label: "Telegram discovered-channel cap", Kind: "text"},
 		{Env: "TELEGRAM_BACKFILL_PAGES", Label: "Telegram backfill pages for new channels", Kind: "text"},
@@ -78,7 +83,10 @@ var settingGroups = []struct {
 		{Env: "ENABLE_RANSOMWARE", Label: "Ransomware leak-site victim watch", Kind: "bool", Default: "true"},
 		{Env: "ENABLE_CERTWATCH", Label: "Certificate Transparency watch", Kind: "bool", Default: "true"},
 		{Env: "ENABLE_LOOKALIKE", Label: "Typosquat / lookalike domain hunt", Kind: "bool", Default: "true"},
+		{Env: "ENABLE_DOMAINWATCH", Label: "Own-domain watch: DNS changes, subdomain takeover, expiry", Kind: "bool", Default: "true"},
 		{Env: "LOOKALIKE_MAX", Label: "Lookalike permutations per domain", Kind: "text"},
+		{Env: "RETENTION_DAYS", Label: "Days to keep reviewed and suppressed findings (0 keeps all; active findings are never removed)", Kind: "text"},
+		{Env: "LOOKALIKE_WORKERS", Label: "Parallel DNS lookups for the lookalike hunt (default 64)", Kind: "text"},
 		{Env: "LOOKALIKE_TLDS", Label: "Lookalike TLDs (comma-separated)", Kind: "text"},
 		{Env: "DNS_RESOLVER", Label: "DNS resolver", Kind: "select", Options: []string{"system", "doh"}, Default: "system"},
 		{Env: "GITHUB_QUERY_TERMS", Label: "GitHub terms paired with each domain", Kind: "text"},
@@ -168,6 +176,24 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := collectors.ValidateProxySetting(r.FormValue("TELEGRAM_PROXY")); err != nil {
+		s.settingsError(w, "TELEGRAM_PROXY: "+err.Error())
+		return
+	}
+	if err := validateWebhookURL(r.FormValue("WEBHOOK_URL")); err != nil {
+		s.settingsError(w, "WEBHOOK_URL: "+err.Error())
+		return
+	}
+	if err := validateEmailList(r.FormValue("SMTP_TO")); err != nil {
+		s.settingsError(w, "SMTP_TO: "+err.Error())
+		return
+	}
+	if from := strings.TrimSpace(r.FormValue("SMTP_FROM")); from != "" {
+		if err := validateEmailList(from); err != nil {
+			s.settingsError(w, "SMTP_FROM: "+err.Error())
+			return
+		}
+	}
 	if win := strings.TrimSpace(r.FormValue("FETCH_WINDOW_DAYS")); win != "" {
 		if n, err := strconv.Atoi(win); err != nil || n < 1 {
 			s.settingsError(w, "FETCH_WINDOW_DAYS must be a positive number of days")
@@ -175,33 +201,33 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Persist each field. Secret fields left blank are kept unchanged.
+	// Persist only the fields the request carries, so a partial save (a
+	// script, or a forged request) never blanks unrelated settings. The form
+	// sends every field; each bool is preceded by a hidden "false" so an
+	// unchecked box is still present. Secret fields left blank are kept.
 	for _, g := range settingGroups {
 		for _, f := range g.Fields {
+			vals, present := r.PostForm[f.Env]
+			if !present && f.Secret && r.PostForm.Get(f.Env+"__clear") != "" {
+				vals, present = []string{""}, true
+			}
+			if !present {
+				continue
+			}
+			v := strings.TrimSpace(vals[len(vals)-1])
 			switch {
+			case f.Secret && r.PostForm.Get(f.Env+"__clear") != "":
+				v = "" // "Clear" ticked: store an empty value, which also hides any .env value
 			case f.Kind == "bool":
-				v := "false"
-				if r.FormValue(f.Env) == "true" {
-					v = "true"
+				if v != "true" {
+					v = "false"
 				}
-				if err := s.store.PutSetting(f.Env, v); err != nil {
-					s.settingsError(w, err.Error())
-					return
-				}
-			case f.Secret:
-				v := strings.TrimSpace(r.FormValue(f.Env))
-				if v == "" {
-					continue // blank => keep current secret
-				}
-				if err := s.store.PutSetting(f.Env, v); err != nil {
-					s.settingsError(w, err.Error())
-					return
-				}
-			default:
-				if err := s.store.PutSetting(f.Env, strings.TrimSpace(r.FormValue(f.Env))); err != nil {
-					s.settingsError(w, err.Error())
-					return
-				}
+			case f.Secret && v == "":
+				continue // blank => keep current secret
+			}
+			if err := s.store.PutSetting(f.Env, v); err != nil {
+				s.settingsError(w, err.Error())
+				return
 			}
 		}
 	}
@@ -271,4 +297,31 @@ func testFinding() models.Finding {
 		Severity:       "info",
 		Excerpt:        "This is a test alert from openTIcollect.",
 	}
+}
+
+// validateWebhookURL accepts "" (off) or an absolute http(s) URL with a host.
+func validateWebhookURL(v string) error {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return nil
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("must be a full http:// or https:// address, such as https://hooks.example.com/otc")
+	}
+	return nil
+}
+
+// validateEmailList accepts "" or comma-separated email addresses.
+func validateEmailList(v string) error {
+	for _, a := range strings.Split(v, ",") {
+		a = strings.TrimSpace(a)
+		if a == "" {
+			continue
+		}
+		if _, err := mail.ParseAddress(a); err != nil {
+			return fmt.Errorf("%q is not an email address", a)
+		}
+	}
+	return nil
 }

@@ -55,6 +55,14 @@ func stateOf(in Input) State {
 	return NewMemState()
 }
 
+// sharedOf returns in.Shared, or a fresh MemState when none was provided.
+func sharedOf(in Input) State {
+	if in.Shared != nil {
+		return in.Shared
+	}
+	return NewMemState()
+}
+
 func stateInt(st State, key string) int64 {
 	v, ok := st.Get(key)
 	if !ok {

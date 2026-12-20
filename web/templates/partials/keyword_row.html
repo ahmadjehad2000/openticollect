@@ -1,6 +1,6 @@
 {{define "keyword_row"}}
 <tr id="keyword-{{.ID}}">
-<td class="mono">{{.Value}}</td>
+<td class="mono">{{.Value}}{{if .Invalid}}<div class="hint hint-err">{{.Invalid}}</div>{{end}}{{if .Exclude}}<div class="hint">unless: {{join .Exclude ", "}}</div>{{end}}{{if .Sources}}<div class="hint">only in: {{join .Sources ", "}}</div>{{end}}</td>
 <td>{{if eq .Kind "regex"}}Regular expression{{else}}Whole word{{end}}</td>
 <td><span class="sev sev-{{.Severity}}">{{.Severity}}</span></td>
 <td>

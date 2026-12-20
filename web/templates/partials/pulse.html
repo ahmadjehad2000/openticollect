@@ -1,0 +1,13 @@
+{{define "pulse_detail"}}<span id="pulse-detail" class="pulse-detail"{{if .Running}} title="Running now: {{range $i, $n := .Running}}{{if $i}}, {{end}}{{$n}}{{end}}"{{end}}>
+<span class="pulse-line">{{if .Running}}{{len .Running}} collector{{if ne (len .Running) 1}}s{{end}} running{{else}}All collectors idle{{end}}</span>
+<span class="pulse-time">Updated <time datetime="{{.Updated.UTC.Format "2006-01-02T15:04:05Z"}}">{{.Updated.Format "15:04:05"}}</time></span>
+</span>{{end}}
+
+{{define "nav_count"}}<span id="nav-new-count" class="nav-count"{{if .OOB}} hx-swap-oob="true"{{end}}{{if .N}} title="{{.N}} new findings awaiting triage"{{end}}>{{if .N}}{{.N}}{{end}}</span>{{end}}
+
+{{define "pulse"}}<div class="pulse">
+<button type="button" class="pulse-toggle" data-live-toggle aria-pressed="true" title="Pause automatic updates">
+<span class="live-dot live" aria-hidden="true"></span><span class="pulse-state">Live</span></button>
+{{template "pulse_detail" .}}
+<span id="poll-source" class="visually-hidden" hx-indicator="#poll-source" aria-hidden="true"></span>
+</div>{{end}}

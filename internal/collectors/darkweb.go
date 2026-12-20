@@ -129,8 +129,10 @@ func (d *Darkweb) Run(ctx context.Context, in Input) (Result, error) {
 
 // --- Ahmia (clear web) ---
 
-// searchAhmia runs an Ahmia search per keyword, records each result as a
-// finding, and returns the result URLs as crawl seeds.
+// searchAhmia runs an Ahmia search per keyword and returns every result URL
+// as a crawl seed. Ahmia's ranking is fuzzy (a search for a domain returns
+// spam pages that never mention it), so a result becomes a finding only when
+// the keyword really appears in its title, description or URL.
 func (d *Darkweb) searchAhmia(ctx context.Context, in Input, token url.Values, res *Result) []string {
 	var seeds []string
 	for _, kw := range in.Keywords {
@@ -142,8 +144,15 @@ func (d *Darkweb) searchAhmia(ctx context.Context, in Input, token url.Values, r
 			in.Logger.Warn("darkweb: ahmia search failed", "term", kw.Value, "err", err)
 			continue
 		}
+		m := matcher.New([]models.Keyword{kw})
+		unrelated := 0
 		for _, h := range hits {
 			res.ItemsFetched++
+			seeds = append(seeds, h.url)
+			if len(m.Match(h.title+"\n"+h.desc+"\n"+h.url)) == 0 {
+				unrelated++
+				continue
+			}
 			res.Findings = append(res.Findings, models.Finding{
 				Source:         "darkweb",
 				SourceURL:      h.url,
@@ -153,7 +162,10 @@ func (d *Darkweb) searchAhmia(ctx context.Context, in Input, token url.Values, r
 				Hash:           models.HashFinding("darkweb", h.url, kw.Value),
 				Status:         "new",
 			})
-			seeds = append(seeds, h.url)
+		}
+		if unrelated > 0 {
+			in.Logger.Debug("darkweb: ahmia results without the keyword skipped",
+				"term", kw.Value, "skipped", unrelated, "kept", len(hits)-unrelated)
 		}
 	}
 	return seeds

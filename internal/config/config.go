@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 
@@ -16,7 +17,10 @@ type Config struct {
 	LogLevel      string
 	BasicAuthUser string
 	BasicAuthPass string
-	APIKey        string
+	// TLSCertFile and TLSKeyFile, set together, make the console serve HTTPS.
+	TLSCertFile string
+	TLSKeyFile  string
+	APIKey      string
 
 	WebhookURL         string
 	WebhookSecret      string
@@ -53,6 +57,12 @@ type Config struct {
 	TelegramBackfillPages int  // pages walked back the first time a channel is seen
 	TelegramDiscovery     bool // follow forwards/links to find new public channels
 	TelegramDiscoverMax   int  // cap on auto-discovered channels kept
+	// TelegramProxy routes Telegram fetches through a proxy, for networks that
+	// block t.me: an http, https, socks5 or socks5h URL, or "tor" for TOR_PROXY.
+	TelegramProxy string
+	// PastebinScrape lists Pastebin pastes through its scraping API (PRO
+	// account and allowlisted IP) instead of the public archive page.
+	PastebinScrape bool
 
 	// Dark-web crawler.
 	OnionSearchURLs        []string // extra onion search engines, "{q}" = query
@@ -62,14 +72,17 @@ type Config struct {
 	DarkwebRansomwareSeeds bool     // seed the crawl with live ransomware leak sites
 
 	// Brand and domain protection.
-	EnableRansomware bool     // ransomware leak-site victim monitoring
-	EnableCertWatch  bool     // Certificate Transparency watch (crt.sh)
-	EnableLookalike  bool     // typosquat / lookalike domain detection
-	LookalikeMax     int      // max permutations checked per watched domain
-	LookalikeTLDs    []string // extra TLDs tried for each watched domain
-	DNSResolver      string   // "system" | "doh"
-	GitHubToken      string   // GitHub code search for leaked secrets
-	GitHubQueryTerms []string // terms paired with each watched domain
+	EnableRansomware  bool     // ransomware leak-site victim monitoring
+	EnableCertWatch   bool     // Certificate Transparency watch (crt.sh)
+	EnableLookalike   bool     // typosquat / lookalike domain detection
+	EnableDomainWatch bool     // DNS change, takeover and expiry watch on owned domains
+	LookalikeMax      int      // max permutations checked per watched domain
+	LookalikeWorkers  int      // parallel DNS lookups for the lookalike hunt
+	RetentionDays     int      // days to keep reviewed/suppressed findings; 0 keeps all
+	LookalikeTLDs     []string // extra TLDs tried for each watched domain
+	DNSResolver       string   // "system" | "doh"
+	GitHubToken       string   // GitHub code search for leaked secrets
+	GitHubQueryTerms  []string // terms paired with each watched domain
 
 	// UserAgent overrides the collectors' User-Agent when set.
 	UserAgent string
@@ -123,11 +136,13 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 	}
 
 	cfg := &Config{
-		ListenAddr:    str("LISTEN_ADDR", ":8080"),
+		ListenAddr:    str("LISTEN_ADDR", "127.0.0.1:8080"),
 		DatabasePath:  str("DATABASE_PATH", "./data/openticollect.db"),
 		LogLevel:      str("LOG_LEVEL", "info"),
 		BasicAuthUser: getenv("BASIC_AUTH_USER"),
 		BasicAuthPass: getenv("BASIC_AUTH_PASS"),
+		TLSCertFile:   strings.TrimSpace(getenv("TLS_CERT_FILE")),
+		TLSKeyFile:    strings.TrimSpace(getenv("TLS_KEY_FILE")),
 		APIKey:        getenv("API_KEY"),
 
 		WebhookURL:         getenv("WEBHOOK_URL"),
@@ -159,17 +174,20 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 		EnableAhmia: str("ENABLE_AHMIA", "true") == "true",
 
 		TelegramDiscovery: str("TELEGRAM_DISCOVERY", "true") == "true",
+		TelegramProxy:     strings.TrimSpace(getenv("TELEGRAM_PROXY")),
+		PastebinScrape:    str("PASTEBIN_SCRAPE", "false") == "true",
 
 		OnionSearchURLs:        splitList(getenv("ONION_SEARCH_URLS")),
 		DarkwebRansomwareSeeds: str("DARKWEB_RANSOMWARE_SEEDS", "true") == "true",
 
-		EnableRansomware: str("ENABLE_RANSOMWARE", "true") == "true",
-		EnableCertWatch:  str("ENABLE_CERTWATCH", "true") == "true",
-		EnableLookalike:  str("ENABLE_LOOKALIKE", "true") == "true",
-		LookalikeTLDs:    splitList(str("LOOKALIKE_TLDS", defaultLookalikeTLDs)),
-		DNSResolver:      str("DNS_RESOLVER", "system"),
-		GitHubToken:      getenv("GITHUB_TOKEN"),
-		GitHubQueryTerms: splitList(str("GITHUB_QUERY_TERMS", "password,secret,api_key,token")),
+		EnableRansomware:  str("ENABLE_RANSOMWARE", "true") == "true",
+		EnableCertWatch:   str("ENABLE_CERTWATCH", "true") == "true",
+		EnableLookalike:   str("ENABLE_LOOKALIKE", "true") == "true",
+		EnableDomainWatch: str("ENABLE_DOMAINWATCH", "true") == "true",
+		LookalikeTLDs:     splitList(str("LOOKALIKE_TLDS", defaultLookalikeTLDs)),
+		DNSResolver:       str("DNS_RESOLVER", "system"),
+		GitHubToken:       getenv("GITHUB_TOKEN"),
+		GitHubQueryTerms:  splitList(str("GITHUB_QUERY_TERMS", "password,secret,api_key,token")),
 
 		UserAgent: getenv("HTTP_USER_AGENT"),
 	}
@@ -186,6 +204,8 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 		{"DARKWEB_DEPTH", 2, 0, &cfg.DarkwebDepth},
 		{"TOR_CONCURRENCY", 6, 1, &cfg.TorConcurrency},
 		{"LOOKALIKE_MAX", 800, 10, &cfg.LookalikeMax},
+		{"LOOKALIKE_WORKERS", 64, 1, &cfg.LookalikeWorkers},
+		{"RETENTION_DAYS", 180, 0, &cfg.RetentionDays},
 	}
 	for _, it := range ints {
 		n, err := strconv.Atoi(str(it.key, strconv.Itoa(it.def)))
@@ -196,6 +216,9 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 			n = it.min
 		}
 		*it.dest = n
+	}
+	if cfg.LookalikeWorkers > 256 { // past this, resolvers rate-limit or drop queries
+		cfg.LookalikeWorkers = 256
 	}
 	switch cfg.DNSResolver {
 	case "system", "doh":
@@ -217,6 +240,10 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 		window = 1
 	}
 	cfg.FetchWindowDays = window
+
+	if (cfg.TLSCertFile == "") != (cfg.TLSKeyFile == "") {
+		return nil, fmt.Errorf("config: TLS_CERT_FILE and TLS_KEY_FILE must be set together")
+	}
 
 	switch cfg.LogLevel {
 	case "debug", "info", "warn", "error":
@@ -254,4 +281,31 @@ func Mask(secret string) string {
 		return "••••"
 	}
 	return "••••" + secret[len(secret)-4:]
+}
+
+// TLS reports whether the console serves HTTPS.
+func (c *Config) TLS() bool { return c.TLSCertFile != "" && c.TLSKeyFile != "" }
+
+// AuthEnabled reports whether basic auth guards the console.
+func (c *Config) AuthEnabled() bool { return c.BasicAuthUser != "" && c.BasicAuthPass != "" }
+
+// ExposedWithoutAuth reports whether the console listens beyond loopback with
+// no password: anyone who can reach the port can read leaked credentials and
+// change where alerts go.
+func (c *Config) ExposedWithoutAuth() bool {
+	return !c.AuthEnabled() && !loopbackAddr(c.ListenAddr)
+}
+
+// loopbackAddr reports whether a listen address only accepts local
+// connections. An empty host (":8080") means every interface.
+func loopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

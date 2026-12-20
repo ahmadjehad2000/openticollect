@@ -8,7 +8,7 @@
 <nav class="nav" aria-label="Main">
 <p class="nav-group">Triage</p>
 <a href="/"{{if eq .Nav ""}} class="active" aria-current="page"{{end}}>{{icon "dashboard"}}<span>Dashboard</span></a>
-<a href="/findings"{{if eq .Nav "findings"}} class="active" aria-current="page"{{end}}>{{icon "findings"}}<span>Findings</span>{{if .NewCount}}<span class="nav-count" title="{{.NewCount}} new findings awaiting triage">{{.NewCount}}</span>{{end}}</a>
+<a href="/findings"{{if eq .Nav "findings"}} class="active" aria-current="page"{{end}}>{{icon "findings"}}<span>Findings</span>{{template "nav_count" navCount .NewCount}}</a>
 <a href="/archive"{{if eq .Nav "archive"}} class="active" aria-current="page"{{end}}>{{icon "archive"}}<span>Archive</span></a>
 <a href="/correlation"{{if eq .Nav "correlation"}} class="active" aria-current="page"{{end}}>{{icon "correlation"}}<span>Correlation</span></a>
 <p class="nav-group">Insight</p>
@@ -20,5 +20,6 @@
 <a href="/settings"{{if eq .Nav "settings"}} class="active" aria-current="page"{{end}}>{{icon "settings"}}<span>Settings</span></a>
 <a href="/logs"{{if eq .Nav "logs"}} class="active" aria-current="page"{{end}}>{{icon "logs"}}<span>Logs</span></a>
 </nav>
+{{template "pulse" .Pulse}}
 </aside>
 {{end}}

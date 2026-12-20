@@ -82,3 +82,41 @@ CREATE TABLE IF NOT EXISTS collector_state (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (source, key)
 );
+
+-- assets are domains the user owns or registered defensively. Owned domains
+-- are protected like domain keywords (lookalikes, certificates, DNS watch);
+-- defensive registrations are only recognised as "yours", never reported.
+CREATE TABLE IF NOT EXISTS assets (
+  id INTEGER PRIMARY KEY,
+  domain TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN ('owned','defensive')) DEFAULT 'owned',
+  note TEXT NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- suppress_rules mark matching new findings as suppressed on arrival. They
+-- are stored, not dropped, so evidence and hit counts survive.
+CREATE TABLE IF NOT EXISTS suppress_rules (
+  id INTEGER PRIMARY KEY,
+  source TEXT NOT NULL DEFAULT '',   -- '' = any collector
+  keyword TEXT NOT NULL DEFAULT '',  -- '' = any keyword
+  scope TEXT NOT NULL CHECK (scope IN ('host','domain','text')),
+  value TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  expires_at DATETIME,
+  hits INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- finding_events is each finding's history: status changes, notes, and
+-- suppression by rule, with who did it.
+CREATE TABLE IF NOT EXISTS finding_events (
+  id INTEGER PRIMARY KEY,
+  finding_id INTEGER NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+  at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_finding_events_finding ON finding_events(finding_id, at);

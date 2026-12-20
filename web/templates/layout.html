@@ -16,6 +16,7 @@
 <div class="app">
 {{template "nav" .}}
 <main class="main">
+{{if .Insecure}}<div class="insecure-banner" role="alert"><strong>Open to the network without a password.</strong> Anyone who can reach this port can read leaked credentials and change where alerts go. Set <code>BASIC_AUTH_USER</code> and <code>BASIC_AUTH_PASS</code>, or bind <code>LISTEN_ADDR</code> to <code>127.0.0.1</code>.</div>{{end}}
 <header class="page-head">
 <div class="page-title">
 <h1>{{.Heading}}</h1>
@@ -23,7 +24,7 @@
 </div>
 <div class="page-actions">{{block "actions" .}}{{end}}</div>
 </header>
-<div id="main">
+<div id="main"{{if .AutoRefresh}} data-autorefresh{{end}}>
 {{block "content" .}}{{end}}
 </div>
 </main>

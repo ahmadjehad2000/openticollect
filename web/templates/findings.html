@@ -2,9 +2,7 @@
 {{with .Data}}
 <button class="btn" type="button" title="Reload this view"
 hx-get="{{.RefreshURL}}" hx-target="#main" hx-select="#main" hx-swap="outerHTML">{{icon "refresh"}} Refresh</button>
-<a class="btn{{if .Poll}} on{{end}}" href="{{.PollURL}}"
-title="{{if .Poll}}Reloading every 30 seconds{{else}}Reload this view every 30 seconds{{end}}">
-<span class="live-dot{{if .Poll}} live{{end}}" aria-hidden="true"></span>{{if .Poll}}Live{{else}}Go live{{end}}</a>
+<a class="btn btn-ghost" href="{{.CSVURL}}" hx-boost="false" download title="Download this view, with its filters, as CSV">Export CSV</a>
 {{end}}
 {{end}}
 
@@ -45,13 +43,8 @@ title="{{if .Poll}}Reloading every 30 seconds{{else}}Reload this view every 30 s
 </div>
 </div>
 </details>
-{{if .Poll}}<input type="hidden" name="poll" value="on">{{end}}
 <noscript><button class="btn btn-primary" type="submit">Apply</button></noscript>
 </form>
-{{if .Poll}}
-<span class="poll-tick" hx-get="{{.RefreshURL}}" hx-trigger="every 30s"
-hx-target="#main" hx-select="#main" hx-swap="outerHTML"></span>
-{{end}}
 {{template "findings_table" .Findings}}
 <div id="finding-panel" class="drawer"></div>
 <div class="pagination">

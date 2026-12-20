@@ -141,3 +141,22 @@ func (s *Server) handleAPIIndicators(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"indicators": inds, "count": len(inds)})
 }
+
+// handleAPIFindingsCSV: GET /api/findings.csv — the same filters as
+// /api/findings, as CSV, up to 50,000 rows.
+func (s *Server) handleAPIFindingsCSV(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	minRisk, _ := strconv.Atoi(q.Get("min_risk"))
+	var statuses []string
+	if st := q.Get("status"); st != "" {
+		statuses = []string{st}
+	}
+	s.writeFindingsCSV(w, store.FindingFilter{
+		Sources:  q["source"],
+		Severity: q.Get("severity"),
+		Search:   strings.TrimSpace(q.Get("q")),
+		Statuses: statuses,
+		MinRisk:  minRisk,
+		Sort:     q.Get("sort"),
+	})
+}

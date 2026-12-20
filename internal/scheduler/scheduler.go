@@ -9,6 +9,7 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
+	"sort"
 	"sync"
 	"time"
 
@@ -46,6 +47,7 @@ type Scheduler struct {
 
 	mu      sync.Mutex
 	nextRun map[string]time.Time
+	running map[string]time.Time // collectors mid-run, by start time
 }
 
 func New(cfg *config.Config, st *store.Store, n *notifier.Notifier,
@@ -58,6 +60,7 @@ func New(cfg *config.Config, st *store.Store, n *notifier.Notifier,
 		cfg: cfg, store: st, notifier: n, collectors: cols, correlator: corr,
 		http: httpClient, tor: tor, log: log,
 		nextRun: make(map[string]time.Time),
+		running: make(map[string]time.Time),
 	}
 }
 
@@ -79,7 +82,45 @@ func (s *Scheduler) Run(ctx context.Context) {
 			s.correlationLoop(ctx)
 		}()
 	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		s.maintenanceLoop(ctx)
+	}()
 	wg.Wait()
+}
+
+// runRetention is how long source run history is kept, for health and
+// success-rate figures.
+const runRetention = 30 * 24 * time.Hour
+
+// maintenanceLoop prunes old data once a day: reviewed and suppressed
+// findings past RETENTION_DAYS (0 keeps them), and run history past 30 days.
+func (s *Scheduler) maintenanceLoop(ctx context.Context) {
+	if !sleep(ctx, jitter(time.Minute)) {
+		return
+	}
+	for {
+		s.prune(time.Now())
+		if !sleep(ctx, 24*time.Hour) {
+			return
+		}
+	}
+}
+
+func (s *Scheduler) prune(now time.Time) {
+	var findingsBefore time.Time
+	if s.cfg.RetentionDays > 0 {
+		findingsBefore = now.Add(-time.Duration(s.cfg.RetentionDays) * 24 * time.Hour)
+	}
+	res, err := s.store.Prune(findingsBefore, now.Add(-runRetention))
+	if err != nil {
+		s.log.Error("scheduler: retention failed", "err", err)
+		return
+	}
+	s.log.Info("scheduler: retention applied", "retention_days", s.cfg.RetentionDays,
+		"findings", res.Findings, "indicators", res.Indicators, "events", res.Events,
+		"runs", res.Runs, "vacuumed", res.Vacuumed)
 }
 
 // correlationLoop re-evaluates correlation on a fixed interval so that rules
@@ -103,6 +144,37 @@ func (s *Scheduler) NextRun(name string) (time.Time, bool) {
 	defer s.mu.Unlock()
 	t, ok := s.nextRun[name]
 	return t, ok
+}
+
+// Running reports whether a collector is mid-run now, and since when, for the
+// live status on the Sources page and dashboard.
+func (s *Scheduler) Running(name string) (time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.running[name]
+	return t, ok
+}
+
+// RunningNames lists the collectors running now, sorted.
+func (s *Scheduler) RunningNames() []string {
+	s.mu.Lock()
+	names := make([]string, 0, len(s.running))
+	for n := range s.running {
+		names = append(names, n)
+	}
+	s.mu.Unlock()
+	sort.Strings(names)
+	return names
+}
+
+func (s *Scheduler) setRunning(name string, since time.Time, on bool) {
+	s.mu.Lock()
+	if on {
+		s.running[name] = since
+	} else {
+		delete(s.running, name)
+	}
+	s.mu.Unlock()
 }
 
 func (s *Scheduler) setNextRun(name string, t time.Time) {
@@ -151,17 +223,34 @@ func (s *Scheduler) runCollector(ctx context.Context, c collectors.Collector) er
 		return err
 	}
 
+	assets, err := s.store.ListAssets()
+	if err != nil {
+		s.log.Error("scheduler: load assets failed", "collector", c.Name(), "err", err)
+		return err
+	}
+
 	runCtx, cancel := context.WithTimeout(ctx, collectors.RunTimeout(c, runTimeout))
 	defer cancel()
 	in := collectors.Input{
-		Keywords: keywords, HTTP: s.http, Tor: s.tor,
+		Keywords: collectors.KeywordsFor(keywords, c.Name()), Assets: assets, HTTP: s.http, Tor: s.tor,
 		Logger: s.log.With("collector", c.Name()),
 		State:  s.store.StateFor(c.Name()),
+		Shared: s.store.StateFor(collectors.SharedStateName),
 	}
 
 	started := time.Now()
+	s.setRunning(c.Name(), started, true)
 	res, runErr := safeRun(c, runCtx, in)
+	s.setRunning(c.Name(), time.Time{}, false)
 	finished := time.Now()
+
+	// A run cut short because the scheduler is stopping (shutdown or a
+	// settings restart) says nothing about the source's health: recording it
+	// would count as a failure and could auto-quiet a healthy source.
+	if runErr != nil && ctx.Err() != nil {
+		s.log.Debug("scheduler: run interrupted by shutdown; not recorded", "collector", c.Name())
+		return nil
+	}
 
 	var inserted []models.Finding
 	if runErr == nil {
@@ -175,6 +264,9 @@ func (s *Scheduler) runCollector(ctx context.Context, c collectors.Collector) er
 	if runErr != nil {
 		errStr = runErr.Error()
 		s.log.Warn("scheduler: collector run failed", "collector", c.Name(), "err", runErr)
+	} else if res.Warning != "" {
+		errStr = res.Warning
+		s.log.Warn("scheduler: collector run degraded", "collector", c.Name(), "warning", res.Warning)
 	}
 	if recErr := s.store.RecordRun(c.Name(), started, finished, runErr == nil,
 		res.ItemsFetched, len(inserted), errStr); recErr != nil {
@@ -183,8 +275,9 @@ func (s *Scheduler) runCollector(ctx context.Context, c collectors.Collector) er
 
 	if runErr != nil {
 		if fails, ferr := s.store.ConsecutiveFailures(c.Name()); ferr == nil && fails >= quietAfterFailures {
-			if err := s.store.SetSourceEnabled(c.Name(), false); err == nil {
-				s.log.Warn("scheduler: source auto-quieted after persistent failures",
+			reason := fmt.Sprintf("auto-paused after %d failed runs in a row; last error: %s", fails, errStr)
+			if err := s.store.PauseSource(c.Name(), reason); err == nil {
+				s.log.Warn("scheduler: source auto-paused after persistent failures",
 					"collector", c.Name(), "consecutive_failures", fails)
 			}
 		}
@@ -194,7 +287,17 @@ func (s *Scheduler) runCollector(ctx context.Context, c collectors.Collector) er
 		for _, err := range enrichFindings(s.store, inserted) {
 			s.log.Warn("scheduler: enrichment failed", "collector", c.Name(), "err", err)
 		}
-		s.dispatch(ctx, inserted)
+		// Findings a suppression rule caught on arrival are kept as evidence
+		// but never alerted on.
+		var alert []models.Finding
+		for _, f := range inserted {
+			if f.Status == "new" {
+				alert = append(alert, f)
+			}
+		}
+		if len(alert) > 0 {
+			s.dispatch(ctx, alert)
+		}
 		s.correlate(ctx)
 	}
 	return runErr

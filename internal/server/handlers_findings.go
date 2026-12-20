@@ -1,13 +1,16 @@
 package server
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
+	"golang.org/x/net/publicsuffix"
 	"openticollect/internal/ioc"
 	"openticollect/internal/models"
 	"openticollect/internal/notifier"
@@ -23,8 +26,7 @@ type findingsData struct {
 	SourcesOn  int    // number of sources selected in the filter
 	BasePath   string // "/findings" or "/archive"
 	RefreshURL string // current view URL, for the refresh button
-	Poll       bool   // auto-refresh is on
-	PollURL    string // URL that flips the auto-refresh state
+	CSVURL     string // CSV export of the current view, without paging
 	Page       int
 	TotalPages int
 	Total      int
@@ -77,13 +79,11 @@ func (s *Server) findingList(w http.ResponseWriter, r *http.Request,
 		Offset:   (page - 1) * findingsPerPage,
 	}
 
-	poll := q.Get("poll") == "on"
 	d := findingsData{
 		Filter:     filterState{Search: filter.Search, Severity: filter.Severity, Sort: filter.Sort, MinRisk: minRisk},
 		BasePath:   base,
 		RefreshURL: r.URL.RequestURI(),
-		Poll:       poll,
-		PollURL:    pollURL(base, q, !poll),
+		CSVURL:     csvExportURL(base, q),
 		Page:       page,
 	}
 	for _, c := range s.cols {
@@ -97,6 +97,7 @@ func (s *Server) findingList(w http.ResponseWriter, r *http.Request,
 	render := func() {
 		s.render(w, "findings", pageData{
 			Nav: nav, Title: heading, Heading: heading, Description: desc, Data: d,
+			AutoRefresh: true,
 		})
 	}
 
@@ -123,9 +124,66 @@ type findingPanelData struct {
 	models.Finding
 	Indicators  []models.Indicator
 	Credentials []ioc.Credential
+	Events      []models.FindingEvent
+	// Host and Domain of the source URL, offered as "Suppress similar" scopes.
+	Host, Domain string
+}
+
+// renderFindingPanel renders the detail drawer for finding id.
+func (s *Server) renderFindingPanel(w http.ResponseWriter, id int64) {
+	f, err := s.store.GetFinding(id)
+	if err != nil {
+		http.Error(w, "finding not found", http.StatusNotFound)
+		return
+	}
+	inds, _ := s.store.IndicatorsForFinding(id)
+	events, _ := s.store.FindingEvents(id)
+	d := findingPanelData{Finding: f, Indicators: inds, Events: events,
+		Credentials: ioc.ExtractCredentials(f.Excerpt + "\n" + f.Raw)}
+	if u, err := url.Parse(f.SourceURL); err == nil && u.Hostname() != "" && (u.Scheme == "http" || u.Scheme == "https") {
+		d.Host = strings.ToLower(u.Hostname())
+		if reg, err := publicsuffix.EffectiveTLDPlusOne(d.Host); err == nil && reg != d.Host {
+			d.Domain = reg
+		}
+	}
+	s.renderPartial(w, "finding_panel", d)
+}
+
+// actor names who made a change, for finding history: the basic-auth user,
+// or "local" when the console has no login.
+func actor(r *http.Request) string {
+	if u, _, ok := r.BasicAuth(); ok && u != "" {
+		return u
+	}
+	return "local"
 }
 
 func (s *Server) handleFindingDetail(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad id", http.StatusBadRequest)
+		return
+	}
+	s.renderFindingPanel(w, id)
+}
+
+// handleFindingNote adds a note and re-renders the drawer with it.
+func (s *Server) handleFindingNote(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad id", http.StatusBadRequest)
+		return
+	}
+	if err := s.store.AddFindingNote(id, actor(r), r.FormValue("note")); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.renderFindingPanel(w, id)
+}
+
+// handleSuppressSimilar turns a finding into a suppression rule, applies it
+// to the active findings it covers, and suppresses the finding itself.
+func (s *Server) handleSuppressSimilar(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		http.Error(w, "bad id", http.StatusBadRequest)
@@ -136,9 +194,64 @@ func (s *Server) handleFindingDetail(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "finding not found", http.StatusNotFound)
 		return
 	}
-	inds, _ := s.store.IndicatorsForFinding(id)
-	creds := ioc.ExtractCredentials(f.Excerpt + "\n" + f.Raw)
-	s.renderPartial(w, "finding_panel", findingPanelData{Finding: f, Indicators: inds, Credentials: creds})
+	rule := models.SuppressRule{Scope: r.FormValue("scope"), Note: r.FormValue("note"), CreatedBy: actor(r)}
+	switch rule.Scope {
+	case "host", "domain":
+		rule.Value = f.SourceURL
+	case "text":
+		rule.Value = r.FormValue("text")
+	}
+	if r.FormValue("same_source") == "on" {
+		rule.Source = f.Source
+	}
+	if r.FormValue("same_keyword") == "on" {
+		rule.Keyword = f.MatchedKeyword
+	}
+	if days, _ := strconv.Atoi(r.FormValue("days")); days > 0 {
+		t := time.Now().Add(time.Duration(days) * 24 * time.Hour)
+		rule.ExpiresAt = &t
+	}
+	ruleID, err := s.store.CreateSuppressRule(rule)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	n, err := s.store.ApplySuppressRule(ruleID, actor(r))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := s.store.ChangeFindingStatus(id, "suppressed", actor(r),
+		fmt.Sprintf("with rule #%d", ruleID)); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if n == 0 {
+		n = 1 // the finding itself, when it was not active
+	}
+	// No body: the client re-fetches the view (which also closes the
+	// drawer) and confirms with a toast, as for bulk actions.
+	setTrigger(w, "findingsChanged", fmt.Sprintf("Rule #%d added; %d %s suppressed", ruleID, n, plural(n, "finding", "findings")))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+func (s *Server) handleSuppressRuleDelete(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad id", http.StatusBadRequest)
+		return
+	}
+	if err := s.store.DeleteSuppressRule(id); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 }
 
 // handleFindingStatus changes a finding's status. Because the change moves the
@@ -150,7 +263,7 @@ func (s *Server) handleFindingStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad id", http.StatusBadRequest)
 		return
 	}
-	if err := s.store.SetFindingStatus(id, r.FormValue("status")); err != nil {
+	if err := s.store.ChangeFindingStatus(id, r.FormValue("status"), actor(r), ""); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -176,7 +289,7 @@ func (s *Server) handleFindingsBulk(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		if err := s.store.SetFindingStatus(id, action); err != nil {
+		if err := s.store.ChangeFindingStatus(id, action, actor(r), "(bulk)"); err != nil {
 			s.log.Warn("server: bulk status update failed", "id", id, "err", err)
 			continue
 		}
@@ -252,22 +365,6 @@ func pageURL(base string, q url.Values, page int) string {
 	return base + "?" + c.Encode()
 }
 
-// pollURL rebuilds base's query with auto-refresh polling set on or off.
-func pollURL(base string, q url.Values, on bool) string {
-	c := url.Values{}
-	for k, v := range q {
-		if k != "poll" {
-			c[k] = v
-		}
-	}
-	if on {
-		c.Set("poll", "on")
-	} else {
-		c.Set("poll", "off")
-	}
-	return base + "?" + c.Encode()
-}
-
 func contains(ss []string, target string) bool {
 	for _, s := range ss {
 		if s == target {
@@ -275,4 +372,73 @@ func contains(ss []string, target string) bool {
 		}
 	}
 	return false
+}
+
+// exportMax bounds one CSV export.
+const exportMax = 50000
+
+// writeFindingsCSV streams findings matching f as CSV. Cells that a
+// spreadsheet would run as a formula are neutralised.
+func (s *Server) writeFindingsCSV(w http.ResponseWriter, f store.FindingFilter) {
+	f.Limit, f.Offset = exportMax, 0
+	findings, _, err := s.store.ListFindings(f)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="openticollect-findings-%s.csv"`,
+		time.Now().UTC().Format("2006-01-02")))
+	cw := csv.NewWriter(w)
+	cw.Write([]string{"id", "created_at", "status", "severity", "risk", "source", "keyword", "source_url", "excerpt"})
+	for _, x := range findings {
+		cw.Write([]string{strconv.FormatInt(x.ID, 10), x.CreatedAt.UTC().Format(time.RFC3339), x.Status,
+			x.Severity, strconv.Itoa(x.RiskScore), x.Source, csvSafe(x.MatchedKeyword),
+			csvSafe(x.SourceURL), csvSafe(x.Excerpt)})
+	}
+	cw.Flush()
+}
+
+// exportStatuses maps the CSV "view" parameter to finding statuses.
+func exportStatuses(view string) []string {
+	switch view {
+	case "archive":
+		return []string{"reviewed", "suppressed"}
+	case "all":
+		return nil
+	default:
+		return []string{"new"}
+	}
+}
+
+// handleFindingsCSV exports the current Findings or Archive view (same
+// filters as the page, without paging).
+func (s *Server) handleFindingsCSV(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	minRisk, _ := strconv.Atoi(q.Get("minrisk"))
+	s.writeFindingsCSV(w, store.FindingFilter{
+		Sources:  q["source"],
+		Severity: q.Get("severity"),
+		Search:   strings.TrimSpace(q.Get("q")),
+		Statuses: exportStatuses(q.Get("view")),
+		MinRisk:  minRisk,
+		Sort:     q.Get("sort"),
+	})
+}
+
+// csvExportURL is the CSV link for the list being shown.
+func csvExportURL(base string, q url.Values) string {
+	v := url.Values{}
+	for k, vals := range q {
+		if k != "page" {
+			v[k] = vals
+		}
+	}
+	if base == "/archive" {
+		v.Set("view", "archive")
+	}
+	if enc := v.Encode(); enc != "" {
+		return "/findings.csv?" + enc
+	}
+	return "/findings.csv"
 }

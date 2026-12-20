@@ -25,11 +25,21 @@ type FindingFilter struct {
 // index. It returns only the findings that were newly inserted, each with its ID.
 func (s *Store) InsertFindings(findings []models.Finding) ([]models.Finding, error) {
 	var inserted []models.Finding
+	rules, err := s.activeRules(time.Now())
+	if err != nil {
+		return nil, err
+	}
 	for _, f := range findings {
 		f.Excerpt = clip(f.Excerpt, 2048)
 		f.Raw = clip(f.Raw, 16384)
 		if f.Status == "" {
 			f.Status = "new"
+		}
+		var rule *models.SuppressRule
+		if f.Status == "new" {
+			if rule = matchingRule(rules, f); rule != nil {
+				f.Status = "suppressed"
+			}
 		}
 		res, err := s.db.Exec(
 			`INSERT OR IGNORE INTO findings
@@ -44,6 +54,15 @@ func (s *Store) InsertFindings(findings []models.Finding) ([]models.Finding, err
 			continue // duplicate hash
 		}
 		f.ID, _ = res.LastInsertId()
+		if rule != nil {
+			if _, err := s.db.Exec(`UPDATE suppress_rules SET hits = hits + 1 WHERE id = ?`, rule.ID); err != nil {
+				return inserted, fmt.Errorf("store: count rule hit: %w", err)
+			}
+			if _, err := s.db.Exec(`INSERT INTO finding_events(finding_id, actor, action, note) VALUES(?,?,?,?)`,
+				f.ID, "rule", "rule", fmt.Sprintf("suppressed on arrival by rule #%d (%s)", rule.ID, ruleLabel(*rule))); err != nil {
+				return inserted, fmt.Errorf("store: record rule event: %w", err)
+			}
+		}
 		inserted = append(inserted, f)
 	}
 	return inserted, nil

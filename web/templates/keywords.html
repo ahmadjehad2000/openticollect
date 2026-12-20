@@ -14,16 +14,108 @@
 <label for="kw-sev">Severity</label>
 <select id="kw-sev" name="severity"><option value="info">Info</option><option value="warn" selected>Warn</option><option value="critical">Critical</option></select>
 </div>
+<details class="field-more full">
+<summary>Exclusions and collector scope</summary>
+<div class="add-form-more">
+<div class="field grow">
+<label for="kw-exclude">Ignore the hit when the text also contains</label>
+<input id="kw-exclude" type="text" name="exclude" placeholder="acme brick, acme anvils" autocomplete="off" spellcheck="false">
+</div>
+<div class="field grow">
+<label for="kw-sources">Only in these collectors (empty = all)</label>
+<input id="kw-sources" type="text" name="sources" placeholder="pastes, telegram, darkweb" autocomplete="off" spellcheck="false" list="collector-names">
+</div>
+</div>
+</details>
 <button class="btn btn-primary" type="submit">Add keyword</button>
-<p class="hint full">Add each domain you own, such as <code>acme.com</code>. Domains drive certificate, lookalike and GitHub monitoring; brand and product names catch mentions everywhere else.</p>
+<p class="hint full">Add each domain you own, such as <code>acme.com</code>. Domains drive certificate, lookalike and GitHub monitoring; brand and product names catch mentions everywhere else.
+Matching ignores case, accents and extra spaces, and sees through defanged text like <code>acme[.]com</code>. Whole words need at least 2 characters. Regular expressions are case-insensitive.</p>
 </form>
 <div id="keyword-error"></div>
+<details class="card bulk-tools">
+<summary>Add many, import or export</summary>
+<form class="bulk-add" hx-post="/keywords/bulk" hx-target="#bulk-result" hx-swap="innerHTML">
+<label for="kw-lines">One keyword per line. Prefix <code>regex:</code> for a regular expression; end with <code>|critical</code>, <code>|warn</code> or <code>|info</code> to set severity.</label>
+<textarea id="kw-lines" name="lines" rows="5" spellcheck="false" placeholder="acme.com|critical&#10;Acme Corp&#10;regex:acme-?(corp|inc)"></textarea>
+<button class="btn" type="submit">Add all</button>
+</form>
+<form class="csv-import" hx-post="/keywords/import" hx-encoding="multipart/form-data" hx-target="#bulk-result" hx-swap="innerHTML">
+<label for="kw-file">Import a CSV (columns value, kind, severity, enabled, exclude, sources). Existing keywords are updated; nothing is deleted.</label>
+<div class="csv-row"><input id="kw-file" type="file" name="file" accept=".csv,text/csv" required>
+<button class="btn" type="submit">Import</button>
+<a class="btn btn-ghost" href="/keywords.csv" hx-boost="false" download>Export CSV</a></div>
+</form>
+<div id="bulk-result"></div>
+</details>
+<datalist id="collector-names">{{range .Collectors}}<option value="{{.}}">{{end}}</datalist>
 <div class="table-wrap">
 <table class="data-table">
 <thead><tr><th>Keyword</th><th>Match</th><th>Severity</th><th>Enabled</th><th></th></tr></thead>
 <tbody id="keyword-rows">
 {{if .Keywords}}{{range .Keywords}}{{template "keyword_row" .}}{{end}}{{else}}
 <tr><td colspan="5"><div class="empty"><strong>Your watchlist is empty.</strong><span>Start with your main domain above; nothing is matched until you add one.</span></div></td></tr>
+{{end}}
+</tbody>
+</table>
+</div>
+
+<div class="section-head section-gap" id="domains"><h2>Domains you own</h2></div>
+<form class="card add-form" hx-post="/assets" hx-target="#asset-error" hx-swap="innerHTML">
+<div class="field grow">
+<label for="asset-domain">Domain</label>
+<input id="asset-domain" type="text" name="domain" placeholder="acme.com" required autocomplete="off" spellcheck="false">
+</div>
+<div class="field">
+<label for="asset-kind">It is</label>
+<select id="asset-kind" name="kind"><option value="owned">In use (protect it)</option><option value="defensive">A defensive registration</option></select>
+</div>
+<div class="field grow">
+<label for="asset-note">Note</label>
+<input id="asset-note" type="text" name="note" placeholder="Optional, e.g. EU shop" autocomplete="off" maxlength="200">
+</div>
+<button class="btn btn-primary" type="submit">Add domain</button>
+<p class="hint full">Domains in use are protected like domain keywords: lookalike, certificate and DNS monitoring, without matching their name in every paste.
+Defensive registrations, such as <code>acme-login.com</code> bought to keep it from others, are recognised as yours and never reported as lookalikes.</p>
+</form>
+<div id="asset-error"></div>
+<div class="table-wrap">
+<table class="data-table">
+<thead><tr><th>Domain</th><th>Kind</th><th>Note</th><th></th></tr></thead>
+<tbody>
+{{if .Assets}}{{range .Assets}}
+<tr id="asset-{{.ID}}">
+<td class="mono">{{.Domain}}</td>
+<td>{{if eq .Kind "defensive"}}Defensive{{else}}In use{{end}}</td>
+<td>{{.Note}}</td>
+<td class="row-actions"><button class="btn btn-ghost btn-sm" type="button" hx-post="/assets/{{.ID}}/delete"
+hx-target="#asset-{{.ID}}" hx-swap="outerHTML" hx-confirm="Remove {{.Domain}} from your domains?">Remove</button></td>
+</tr>
+{{end}}{{else}}
+<tr><td colspan="4"><div class="empty"><strong>No domains listed.</strong><span>Domain keywords above are protected too; list extra domains and defensive registrations here.</span></div></td></tr>
+{{end}}
+</tbody>
+</table>
+</div>
+
+<div class="section-head section-gap" id="suppression"><h2>Suppression rules</h2></div>
+<p class="hint section-hint">Rules are made from a finding with <strong>Suppress similar</strong>. New findings they match are stored as suppressed and never alerted on.</p>
+<div class="table-wrap">
+<table class="data-table">
+<thead><tr><th>Suppresses</th><th>Collector</th><th>Keyword</th><th>Hits</th><th>Expires</th><th>Added</th><th></th></tr></thead>
+<tbody>
+{{if .Rules}}{{range .Rules}}
+<tr id="rule-s{{.ID}}">
+<td>{{if eq .Scope "host"}}host <code>{{.Value}}</code>{{else if eq .Scope "domain"}}anything under <code>{{.Value}}</code>{{else}}text containing <code>{{.Value}}</code>{{end}}{{if .Note}}<div class="hint">{{.Note}}</div>{{end}}</td>
+<td>{{if .Source}}{{.Source}}{{else}}<span class="muted">any</span>{{end}}</td>
+<td class="mono">{{if .Keyword}}{{.Keyword}}{{else}}<span class="muted">any</span>{{end}}</td>
+<td>{{.Hits}}</td>
+<td>{{if .ExpiresAt}}<span title="{{fmtTimePtr .ExpiresAt}} UTC">{{fmtTimePtr .ExpiresAt}}</span>{{else}}<span class="muted">never</span>{{end}}</td>
+<td><span title="{{fmtTime .CreatedAt}} UTC">{{ago .CreatedAt}}</span>{{if .CreatedBy}} by {{.CreatedBy}}{{end}}</td>
+<td class="row-actions"><button class="btn btn-ghost btn-sm" type="button" hx-post="/suppress-rules/{{.ID}}/delete"
+hx-target="#rule-s{{.ID}}" hx-swap="outerHTML" hx-confirm="Delete this suppression rule? Findings it already suppressed stay suppressed.">Delete</button></td>
+</tr>
+{{end}}{{else}}
+<tr><td colspan="7"><div class="empty"><strong>No suppression rules.</strong><span>Open a noisy finding and use Suppress similar.</span></div></td></tr>
 {{end}}
 </tbody>
 </table>

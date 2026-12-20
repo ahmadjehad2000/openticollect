@@ -11,13 +11,23 @@
 {{template "findings_table" .Recent}}
 </section>
 <section class="dash-side">
+{{if .Attention}}
+<div class="section-head"><h2>Needs attention</h2></div>
+<ul class="attention">
+{{range .Attention}}
+<li class="attention-{{.Kind}}"><a href="/sources#source-{{.Name}}"><strong>{{.Name}}</strong> <span class="attention-kind">{{if eq .Kind "paused"}}auto-paused{{else}}{{.Kind}}{{end}}</span></a>
+<span class="attention-detail">{{truncate .Detail 140}}</span></li>
+{{end}}
+</ul>
+{{end}}
 <div class="section-head"><h2>Collection health</h2><a class="link" href="/sources">Sources</a></div>
 <ul class="health">
 {{range .Activity}}
 <li>
-<span class="dot {{if not .HasRun}}dot-idle{{else if .OK}}dot-ok{{else}}dot-err{{end}}" aria-hidden="true"></span>
+<span class="dot {{if .RunningSince}}dot-run{{else if eq .Attention "paused"}}dot-err{{else if eq .Attention "degraded"}}dot-warn{{else if not .HasRun}}dot-idle{{else if .OK}}dot-ok{{else}}dot-err{{end}}" aria-hidden="true"></span>
 <span class="health-name">{{.Name}}</span>
-<span class="health-when" title="{{fmtTimePtr .LastRun}} UTC">{{if .HasRun}}{{if not .OK}}failed {{end}}{{agoPtr .LastRun}}{{else}}not run yet{{end}}</span>
+{{if .RunningSince}}<span class="health-when running" title="Started {{fmtTimePtr .RunningSince}} UTC">running · {{elapsed .RunningSince}}</span>
+{{else}}<span class="health-when" title="{{fmtTimePtr .LastRun}} UTC">{{if eq .Attention "paused"}}auto-paused{{else if .HasRun}}{{if not .OK}}failed {{else if eq .Attention "degraded"}}degraded · {{end}}{{agoPtr .LastRun}}{{else}}not run yet{{end}}</span>{{end}}
 </li>
 {{end}}
 </ul>

@@ -24,6 +24,7 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "sources", pageData{
 		Nav: "sources", Title: "Sources", Heading: "Sources",
 		Description: "Collector status and scheduling.", Data: d,
+		AutoRefresh: true,
 	})
 }
 
@@ -64,7 +65,11 @@ func (s *Server) collectorStatus(c collectors.Collector) models.SourceStatus {
 		st.Status = "enabled"
 	}
 	if run, err := s.store.LatestRun(c.Name()); err == nil && run != nil {
-		st.LastError = run.Error
+		if run.OK {
+			st.Warning = run.Error // an OK run's message is a partial-failure warning
+		} else {
+			st.LastError = run.Error
+		}
 		if run.FinishedAt != nil {
 			st.LastRun = run.FinishedAt
 		} else {
@@ -73,6 +78,19 @@ func (s *Server) collectorStatus(c collectors.Collector) models.SourceStatus {
 	}
 	if t, ok := s.sched.NextRun(c.Name()); ok {
 		st.NextRun = &t
+	}
+	if t, ok := s.sched.Running(c.Name()); ok {
+		st.RunningSince = &t
+	}
+	if reason, err := s.store.SourceDisabledReason(c.Name()); err == nil && reason != "" {
+		st.PausedReason = reason
+		st.Status = "paused"
+	}
+	if runs, err := s.store.RecentRuns(c.Name(), 20); err == nil {
+		st.Degraded = degradedReason(runs)
+	}
+	if st.Degraded == "" && st.Warning != "" {
+		st.Degraded = st.Warning
 	}
 	if rate, runs, err := s.store.SourceHealth(c.Name(), 20); err == nil {
 		st.SuccessRate = rate
@@ -111,6 +129,13 @@ func (s *Server) handleSourceTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	assets, err := s.store.ListAssets()
+	if err != nil {
+		w.Write([]byte(`<span class="status-err">` +
+			template.HTMLEscapeString(err.Error()) + `</span>`))
+		return
+	}
+
 	var tor *http.Client
 	if s.cfg.TorProxy != "" {
 		if tc, terr := collectors.TorClient(s.cfg.TorProxy); terr == nil {
@@ -122,15 +147,23 @@ func (s *Server) handleSourceTest(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	res, runErr := col.Run(ctx, collectors.Input{
-		Keywords: keywords,
+		Keywords: collectors.KeywordsFor(keywords, col.Name()),
+		Assets:   assets,
 		HTTP:     collectors.DefaultHTTPClient(),
 		Tor:      tor,
 		Logger:   s.log,
 		State:    collectors.NewMemState(),
+		Shared:   s.store.StateFor(collectors.SharedStateName),
 	})
 	if runErr != nil {
 		w.Write([]byte(`<span class="status-err">failed: ` +
 			template.HTMLEscapeString(runErr.Error()) + `</span>`))
+		return
+	}
+	if res.Warning != "" {
+		w.Write([]byte(fmt.Sprintf(
+			`<span class="status-warn">partly ok — %d items fetched, %d matches; %s</span>`,
+			res.ItemsFetched, len(res.Findings), template.HTMLEscapeString(res.Warning))))
 		return
 	}
 	w.Write([]byte(fmt.Sprintf(

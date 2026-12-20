@@ -6,6 +6,8 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
+	"sync/atomic"
 	"time"
 
 	"openticollect/internal/config"
@@ -25,10 +27,16 @@ type Collector interface {
 // Input is passed to every collector run.
 type Input struct {
 	Keywords []models.Keyword
-	HTTP     *http.Client
-	Tor      *http.Client // nil if Tor disabled
-	Logger   *slog.Logger
-	State    State // persistent per-collector memory; nil => throwaway
+	// Assets are the user's own and defensively registered domains.
+	Assets []models.Asset
+	HTTP   *http.Client
+	Tor    *http.Client // nil if Tor disabled
+	Logger *slog.Logger
+	State  State // persistent per-collector memory; nil => throwaway
+	// Shared is memory every collector can read and write, for facts one
+	// collector learns and another uses (certwatch's hostnames for
+	// domainwatch). nil => throwaway.
+	Shared State
 }
 
 // Budgeted is implemented by collectors that need longer than the default
@@ -49,18 +57,35 @@ func RunTimeout(c Collector, def time.Duration) time.Duration {
 type Result struct {
 	ItemsFetched int
 	Findings     []models.Finding
+	// Warning reports a run that worked only in part: one of several sites
+	// failed, or the upstream answered with stale data. The run is recorded
+	// as OK (its findings are kept and it never counts towards auto-pause),
+	// and the warning marks the source degraded in the UI.
+	Warning string
 }
 
 // userAgent is sent on every request. It defaults to the openTIcollect
 // version string; SetUserAgent overrides it (HTTP_USER_AGENT), which helps
-// with sites that refuse non-browser clients.
-var userAgent = version.String()
+// with sites that refuse non-browser clients. It is atomic because a settings
+// restart sets it while the previous run's last requests may still be in flight.
+var userAgent atomic.Pointer[string]
 
-// SetUserAgent overrides the User-Agent for every collector request.
+// SetUserAgent overrides the User-Agent for every collector request. An empty
+// value restores the default, so clearing the setting takes effect on restart.
 func SetUserAgent(ua string) {
-	if ua != "" {
-		userAgent = ua
+	if ua == "" {
+		userAgent.Store(nil)
+		return
 	}
+	userAgent.Store(&ua)
+}
+
+// UserAgent reports the User-Agent collectors currently send.
+func UserAgent() string {
+	if p := userAgent.Load(); p != nil {
+		return *p
+	}
+	return version.String()
 }
 
 // uaTransport injects the User-Agent on every request.
@@ -69,7 +94,7 @@ type uaTransport struct{ rt http.RoundTripper }
 func (t uaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r2 := r.Clone(r.Context())
 	if r2.Header.Get("User-Agent") == "" {
-		r2.Header.Set("User-Agent", userAgent)
+		r2.Header.Set("User-Agent", UserAgent())
 	}
 	return t.rt.RoundTrip(r2)
 }
@@ -104,6 +129,19 @@ func All(cfg *config.Config) []Collector {
 		NewRansomware(cfg),
 		NewCertWatch(cfg),
 		NewLookalike(cfg),
+		NewDomainWatch(cfg),
 		NewGitHub(cfg),
 	}
+}
+
+// KeywordsFor returns the keywords that apply to a collector: those with no
+// collector scope, and those whose scope names it.
+func KeywordsFor(kws []models.Keyword, collector string) []models.Keyword {
+	out := make([]models.Keyword, 0, len(kws))
+	for _, k := range kws {
+		if len(k.Sources) == 0 || slices.Contains(k.Sources, collector) {
+			out = append(out, k)
+		}
+	}
+	return out
 }
