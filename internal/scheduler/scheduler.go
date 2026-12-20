@@ -151,11 +151,12 @@ func (s *Scheduler) runCollector(ctx context.Context, c collectors.Collector) er
 		return err
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, runTimeout)
+	runCtx, cancel := context.WithTimeout(ctx, collectors.RunTimeout(c, runTimeout))
 	defer cancel()
 	in := collectors.Input{
 		Keywords: keywords, HTTP: s.http, Tor: s.tor,
 		Logger: s.log.With("collector", c.Name()),
+		State:  s.store.StateFor(c.Name()),
 	}
 
 	started := time.Now()

@@ -20,6 +20,7 @@ type settingField struct {
 	Kind    string // "text" | "select" | "bool"
 	Secret  bool
 	Options []string
+	Default string // value config applies when the variable is unset
 }
 
 // settingGroups is the editable surface of the configuration. DATABASE_PATH and
@@ -52,6 +53,7 @@ var settingGroups = []struct {
 		{Env: "PULSEDIVE_API_KEY", Label: "Pulsedive", Kind: "text", Secret: true},
 		{Env: "INTELX_API_KEY", Label: "IntelX", Kind: "text", Secret: true},
 		{Env: "NVD_API_KEY", Label: "NVD (optional)", Kind: "text", Secret: true},
+		{Env: "GITHUB_TOKEN", Label: "GitHub token (code leak search)", Kind: "text", Secret: true},
 	}},
 	{"Sources", []settingField{
 		{Env: "FETCH_WINDOW_DAYS", Label: "Fetch window — days of history to pull", Kind: "text"},
@@ -61,7 +63,25 @@ var settingGroups = []struct {
 		{Env: "TELEGRAM_CHANNELS", Label: "Telegram channels (comma-separated)", Kind: "text"},
 		{Env: "TOR_PROXY", Label: "Tor SOCKS5 proxy", Kind: "text"},
 		{Env: "ONION_URLS", Label: ".onion watchlist (comma-separated)", Kind: "text"},
-		{Env: "ENABLE_AHMIA", Label: "Ahmia dark-web search", Kind: "bool"},
+		{Env: "ENABLE_AHMIA", Label: "Ahmia dark-web search", Kind: "bool", Default: "true"},
+		{Env: "TELEGRAM_DISCOVERY", Label: "Telegram channel auto-discovery", Kind: "bool", Default: "true"},
+		{Env: "TELEGRAM_DISCOVER_MAX", Label: "Telegram discovered-channel cap", Kind: "text"},
+		{Env: "TELEGRAM_BACKFILL_PAGES", Label: "Telegram backfill pages for new channels", Kind: "text"},
+		{Env: "ONION_SEARCH_URLS", Label: "Onion search engines, {q} = query (comma-separated)", Kind: "text"},
+		{Env: "DARKWEB_MAX_PAGES", Label: "Dark-web page budget per run", Kind: "text"},
+		{Env: "DARKWEB_DEPTH", Label: "Dark-web crawl depth per site", Kind: "text"},
+		{Env: "TOR_CONCURRENCY", Label: "Parallel Tor fetches", Kind: "text"},
+		{Env: "DARKWEB_RANSOMWARE_SEEDS", Label: "Crawl live ransomware leak sites", Kind: "bool", Default: "true"},
+		{Env: "HTTP_USER_AGENT", Label: "HTTP User-Agent override", Kind: "text"},
+	}},
+	{"Brand & domain protection", []settingField{
+		{Env: "ENABLE_RANSOMWARE", Label: "Ransomware leak-site victim watch", Kind: "bool", Default: "true"},
+		{Env: "ENABLE_CERTWATCH", Label: "Certificate Transparency watch", Kind: "bool", Default: "true"},
+		{Env: "ENABLE_LOOKALIKE", Label: "Typosquat / lookalike domain hunt", Kind: "bool", Default: "true"},
+		{Env: "LOOKALIKE_MAX", Label: "Lookalike permutations per domain", Kind: "text"},
+		{Env: "LOOKALIKE_TLDS", Label: "Lookalike TLDs (comma-separated)", Kind: "text"},
+		{Env: "DNS_RESOLVER", Label: "DNS resolver", Kind: "select", Options: []string{"system", "doh"}, Default: "system"},
+		{Env: "GITHUB_QUERY_TERMS", Label: "GitHub terms paired with each domain", Kind: "text"},
 	}},
 }
 
@@ -88,6 +108,11 @@ func buildSettingsView() []settingsGroupView {
 		gv := settingsGroupView{Name: g.Name}
 		for _, f := range g.Fields {
 			cur := os.Getenv(f.Env)
+			if cur == "" {
+				// Show the effective value, so saving the form never flips a
+				// default-on toggle off just because it was unset in .env.
+				cur = f.Default
+			}
 			fv := settingFieldView{settingField: f}
 			switch {
 			case f.Secret:

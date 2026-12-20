@@ -49,6 +49,31 @@ type Config struct {
 	OnionURLs   []string
 	EnableAhmia bool
 
+	// Telegram crawl depth.
+	TelegramBackfillPages int  // pages walked back the first time a channel is seen
+	TelegramDiscovery     bool // follow forwards/links to find new public channels
+	TelegramDiscoverMax   int  // cap on auto-discovered channels kept
+
+	// Dark-web crawler.
+	OnionSearchURLs        []string // extra onion search engines, "{q}" = query
+	DarkwebMaxPages        int      // page budget per run over Tor
+	DarkwebDepth           int      // same-site link depth from each seed
+	TorConcurrency         int      // parallel Tor fetches
+	DarkwebRansomwareSeeds bool     // seed the crawl with live ransomware leak sites
+
+	// Brand and domain protection.
+	EnableRansomware bool     // ransomware leak-site victim monitoring
+	EnableCertWatch  bool     // Certificate Transparency watch (crt.sh)
+	EnableLookalike  bool     // typosquat / lookalike domain detection
+	LookalikeMax     int      // max permutations checked per watched domain
+	LookalikeTLDs    []string // extra TLDs tried for each watched domain
+	DNSResolver      string   // "system" | "doh"
+	GitHubToken      string   // GitHub code search for leaked secrets
+	GitHubQueryTerms []string // terms paired with each watched domain
+
+	// UserAgent overrides the collectors' User-Agent when set.
+	UserAgent string
+
 	// FetchWindowDays is how far back time-windowed collectors look.
 	FetchWindowDays int
 }
@@ -77,6 +102,10 @@ const defaultRSSFeeds = "https://www.databreaches.net/feed/," +
 const defaultTelegramChannels = "vxunderground," + // malware & breach/ransomware intel
 	"darkwebinformer_news," + // data-breach / leak / ransomware reporting
 	"nusacloud" // credential-dump / stealer-log channel
+
+// defaultLookalikeTLDs are the TLDs most abused for brand-lookalike
+// registrations; each watched domain's own TLD is always tried as well.
+const defaultLookalikeTLDs = "com,net,org,co,io,info,biz,xyz,online,site,app,shop,top,live,support"
 
 // Load reads .env (if present) then the process environment.
 func Load() (*Config, error) {
@@ -128,6 +157,50 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 		TorProxy:    getenv("TOR_PROXY"),
 		OnionURLs:   splitList(getenv("ONION_URLS")),
 		EnableAhmia: str("ENABLE_AHMIA", "true") == "true",
+
+		TelegramDiscovery: str("TELEGRAM_DISCOVERY", "true") == "true",
+
+		OnionSearchURLs:        splitList(getenv("ONION_SEARCH_URLS")),
+		DarkwebRansomwareSeeds: str("DARKWEB_RANSOMWARE_SEEDS", "true") == "true",
+
+		EnableRansomware: str("ENABLE_RANSOMWARE", "true") == "true",
+		EnableCertWatch:  str("ENABLE_CERTWATCH", "true") == "true",
+		EnableLookalike:  str("ENABLE_LOOKALIKE", "true") == "true",
+		LookalikeTLDs:    splitList(str("LOOKALIKE_TLDS", defaultLookalikeTLDs)),
+		DNSResolver:      str("DNS_RESOLVER", "system"),
+		GitHubToken:      getenv("GITHUB_TOKEN"),
+		GitHubQueryTerms: splitList(str("GITHUB_QUERY_TERMS", "password,secret,api_key,token")),
+
+		UserAgent: getenv("HTTP_USER_AGENT"),
+	}
+
+	ints := []struct {
+		key  string
+		def  int
+		min  int
+		dest *int
+	}{
+		{"TELEGRAM_BACKFILL_PAGES", 3, 1, &cfg.TelegramBackfillPages},
+		{"TELEGRAM_DISCOVER_MAX", 30, 0, &cfg.TelegramDiscoverMax},
+		{"DARKWEB_MAX_PAGES", 300, 1, &cfg.DarkwebMaxPages},
+		{"DARKWEB_DEPTH", 2, 0, &cfg.DarkwebDepth},
+		{"TOR_CONCURRENCY", 6, 1, &cfg.TorConcurrency},
+		{"LOOKALIKE_MAX", 800, 10, &cfg.LookalikeMax},
+	}
+	for _, it := range ints {
+		n, err := strconv.Atoi(str(it.key, strconv.Itoa(it.def)))
+		if err != nil {
+			return nil, fmt.Errorf("config: %s invalid: %w", it.key, err)
+		}
+		if n < it.min {
+			n = it.min
+		}
+		*it.dest = n
+	}
+	switch cfg.DNSResolver {
+	case "system", "doh":
+	default:
+		return nil, fmt.Errorf("config: DNS_RESOLVER invalid: %q (system|doh)", cfg.DNSResolver)
 	}
 
 	port, err := strconv.Atoi(str("SMTP_PORT", "587"))

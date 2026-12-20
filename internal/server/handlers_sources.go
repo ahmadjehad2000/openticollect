@@ -117,13 +117,16 @@ func (s *Server) handleSourceTest(w http.ResponseWriter, r *http.Request) {
 			tor = tc
 		}
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
+	// A test run gets a short budget and throwaway state, so it never moves a
+	// crawl cursor or consumes the scheduled run's discovery.
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	res, runErr := col.Run(ctx, collectors.Input{
 		Keywords: keywords,
 		HTTP:     collectors.DefaultHTTPClient(),
 		Tor:      tor,
 		Logger:   s.log,
+		State:    collectors.NewMemState(),
 	})
 	if runErr != nil {
 		w.Write([]byte(`<span class="status-err">failed: ` +
