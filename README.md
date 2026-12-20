@@ -17,6 +17,7 @@
 
 <p align="center">
   <a href="#quickstart">Quickstart</a> ·
+  <a href="#the-console">Console</a> ·
   <a href="#what-it-watches">What it watches</a> ·
   <a href="#how-the-crawlers-work">Crawlers</a> ·
   <a href="#domain-protection">Domain protection</a> ·
@@ -33,7 +34,7 @@ static binary with the web console built in. It needs no database server, no
 front-end build, and no API key to start.
 
 <p align="center">
-  <img src="docs/screenshots/findings.png" alt="Findings sorted by risk: a ransomware leak-site listing, stealer logs on Telegram, initial access for sale on the dark web, secrets in public code, and a lookalike phishing domain" width="900">
+  <img src="docs/screenshots/hero.png" alt="The openTIcollect console: a stealer-log finding open in the triage drawer beside the risk-sorted findings list, and the same list on a phone" width="960">
 </p>
 
 ## Why it's different
@@ -56,37 +57,72 @@ front-end build, and no API key to start.
   dependencies (SQLite, HTML and feed parsers, robots.txt, dotenv, SOCKS): no
   ML, no LLM, no ORM, and no web framework.
 
-## Screenshots
+## The console
+
+The web console is built into the binary, and it is made for triage. You
+open the console, work down the list in risk order, and close findings
+without losing your place.
+
+| | |
+|---|---|
+| **Sidebar shell** | Every page is one click away, with a live count of findings that still need triage. Pages change without full reloads. |
+| **Triage drawer** | A finding opens beside the list. It shows the risk score, source link, excerpt, extracted indicators, and leaked credentials with passwords masked. One click marks it reviewed or suppressed, and the list updates in place. |
+| **Fast filters** | Severity, risk floor, and sort order apply as you click. Choose several sources at once in one popover. |
+| **Bulk triage** | Tick rows and a floating bar acts on all of them at once. |
+| **Keyboard** | On Findings, `j` and `k` move between rows, `Enter` opens one, and `Esc` closes it. |
+| **Phones** | The sidebar folds into a menu, the list keeps time, source, excerpt, and risk on screen, and the drawer opens full-screen with its actions in thumb reach. |
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/finding-detail.png" alt="Finding detail: leaked credentials from stealer logs, masked, with extracted indicators and a risk score"><br><sub><b>Triage drawer.</b> Opens beside the list without losing your place: risk, masked credentials, indicators, and one-click review.</sub></td>
-    <td width="50%"><img src="docs/screenshots/dashboard.png" alt="Dashboard with KPIs and the most recent findings"><br><sub><b>Dashboard.</b> Critical findings awaiting triage, source health, and what came in today.</sub></td>
+    <td width="50%"><img src="docs/screenshots/findings.png" alt="Findings sorted by risk: a correlated alert, a ransomware leak-site listing, stealer logs on Telegram, secrets in public code, and a lookalike phishing domain"><br><sub><b>Findings.</b> Every active match, highest risk first, with severity on the row edge.</sub></td>
+    <td width="50%"><img src="docs/screenshots/finding-detail.png" alt="Triage drawer for a Telegram stealer-log finding with indicators and masked leaked credentials"><br><sub><b>Triage drawer.</b> Risk, source, indicators, and masked credentials, without leaving the list.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/sources-crawlers.png" alt="Sources page showing the crawler collectors with health and last run"><br><sub><b>Sources.</b> Each crawler's status, health over recent runs, and an on-demand test.</sub></td>
-    <td width="50%"><img src="docs/screenshots/analytics.png" alt="Analytics: findings per day and per source"><br><sub><b>Analytics.</b> Findings per day and yield per source.</sub></td>
+    <td width="50%"><img src="docs/screenshots/dashboard.png" alt="Dashboard: critical findings awaiting triage, new in 24 hours, source health, and the triage queue"><br><sub><b>Dashboard.</b> Critical findings awaiting triage, what arrived in the last 24 hours, and the health of each source.</sub></td>
+    <td width="50%"><img src="docs/screenshots/correlation.png" alt="Correlation page with the built-in engine note and four custom rules"><br><sub><b>Correlation.</b> The built-in engine plus your own rules: keyword, minimum sources, window, and severity.</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/filters.png" alt="Findings filtered to three sources, with the sources popover open"><br><sub><b>Filters.</b> Severity applies as you click; pick sources together in one popover.</sub></td>
     <td width="50%"><img src="docs/screenshots/bulk-triage.png" alt="Three findings selected with the floating bulk-action bar"><br><sub><b>Bulk triage.</b> Select rows and act on them together; the list updates in place.</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/keywords.png" alt="Keywords page with the add form and the watchlist"><br><sub><b>Keywords.</b> Your watchlist: whole words or regular expressions, each with a severity.</sub></td>
+    <td width="50%"><img src="docs/screenshots/sources-crawlers.png" alt="Sources page showing the crawler collectors with last error, health and an on-demand test"><br><sub><b>Sources.</b> Each crawler's last run, last error, and health over recent runs, plus an on-demand test.</sub></td>
+    <td width="50%"><img src="docs/screenshots/analytics.png" alt="Analytics: findings per day, findings per source, and indicator types"><br><sub><b>Analytics.</b> Findings per day, yield per source, and the indicator mix.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/keywords.png" alt="Keywords page with the add form and the watchlist, including regular expressions"><br><sub><b>Keywords.</b> Your watchlist: whole words or regular expressions, each with a severity.</sub></td>
     <td width="50%"><img src="docs/screenshots/settings.png" alt="Settings page with section links, effective values and a sticky save bar"><br><sub><b>Settings.</b> The configuration in effect, editable in place, with secrets masked.</sub></td>
   </tr>
 </table>
 
 <table>
   <tr>
-    <td width="50%" align="center"><img src="docs/screenshots/mobile-findings.png" alt="Findings list on a phone" width="300"><br><sub><b>On a phone.</b> The list keeps when, source, excerpt and risk on screen.</sub></td>
-    <td width="50%" align="center"><img src="docs/screenshots/mobile-drawer.png" alt="Finding drawer on a phone" width="300"><br><sub><b>Drawer on a phone.</b> Full-screen, with review actions within thumb reach.</sub></td>
+    <td width="33%" align="center"><img src="docs/screenshots/mobile-findings.png" alt="Findings list on a phone" width="240"><br><sub><b>List.</b> When, source, excerpt, and risk stay on screen.</sub></td>
+    <td width="33%" align="center"><img src="docs/screenshots/mobile-menu.png" alt="Navigation menu open on a phone" width="240"><br><sub><b>Menu.</b> The sidebar folds behind one button.</sub></td>
+    <td width="33%" align="center"><img src="docs/screenshots/mobile-drawer.png" alt="Finding drawer on a phone" width="240"><br><sub><b>Drawer.</b> Full-screen, with review actions in thumb reach.</sub></td>
   </tr>
 </table>
 
-<sub>Screenshots use a demo dataset for Contoso, Microsoft's fictional example company. All names,
-domains, channels, and addresses are illustrative; IPs are from documentation ranges, and onion
-addresses are randomly generated.</sub>
+| Page | What it is for |
+|---|---|
+| Dashboard | critical findings awaiting triage, new in the last 24 hours, source health, and the triage queue |
+| Findings | active matches with risk scores; filter by severity, risk, and source; open one in the drawer |
+| Archive | reviewed and suppressed findings, which can be restored |
+| Correlation | correlated alerts and custom correlation rules |
+| Analytics | findings over time, yield per source, and the indicator mix |
+| Sources | status, last error, health, and next run for each collector; test any source on demand |
+| Keywords | your watchlist: literal or regex, each with a severity, enabled or paused |
+| Settings | the configuration in effect, with secrets masked, editable in place |
+| Logs | recent application logs |
+
+The pages are rendered on the server and use htmx for in-place updates. They
+run under a strict Content-Security-Policy: no inline scripts or styles and
+no third-party requests. Set `BASIC_AUTH_USER` and `BASIC_AUTH_PASS` to put
+the console behind a password.
+
+<sub>Screenshots use a demo dataset for Contoso and ContosoPay, built on Microsoft's fictional
+example company. All names, domains, channels, repositories, and addresses are illustrative; IPs
+come from documentation ranges, and onion addresses are randomly generated.</sub>
 
 ## How it works
 
@@ -288,30 +324,6 @@ more sources within 24h, when one keyword has a burst of activity, or when
 the same indicator (an IP, a hash, a domain) appears across sources. Custom
 rules on the **Correlation** page set exact thresholds: keyword, minimum
 sources, minimum count, time window, and resulting severity.
-
-## Web console
-
-| Page | Contents |
-|---|---|
-| Dashboard | KPIs and recent activity |
-| Findings | active matches with risk scores; filter by source, severity, and risk; open one for its excerpt, indicators, and leaked credentials |
-| Archive | reviewed and suppressed findings |
-| Correlation | correlated alerts and custom rules |
-| Analytics | findings over time, yield per source, indicator mix |
-| Sources | status, health, and next run for each collector; test any source on demand |
-| Keywords | your watchlist: literal or regex, each with a severity |
-| Settings | the configuration in effect, with secrets masked, editable in place |
-| Logs | recent application logs |
-
-Navigation and triage happen in place, without full page reloads. Open a
-finding and it slides in beside the list; mark it reviewed and it leaves the
-list with a confirmation. On the Findings page, `j` and `k` move between
-findings, `Enter` opens one, and `Esc` closes it. Select several rows to act
-on them together.
-
-The pages are rendered on the server under a strict Content-Security-Policy:
-no inline scripts or styles and no third-party requests. Set
-`BASIC_AUTH_USER` and `BASIC_AUTH_PASS` to put the console behind a password.
 
 ## Configuration
 
