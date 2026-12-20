@@ -95,3 +95,22 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestKeywordExclusions(t *testing.T) {
+	m := New([]models.Keyword{{Value: "acme", Kind: "literal", Severity: "warn", Enabled: true,
+		Exclude: []string{"Acme Brick", "anvil"}},
+		{Value: `acme-?corp`, Kind: "regex", Severity: "warn", Enabled: true, Exclude: []string{"careers"}}})
+	cases := map[string]int{
+		"acme customer data for sale":               1,
+		"ACME   brick company quarterly report":     0, // exclusion matches through case and spacing
+		"acme anvils, wholesale":                    0,
+		"acme-corp leak":                            2,
+		"acme-corp careers page":                    1, // only the regex keyword is excluded
+		"defanged acme[.]com mentioned beside acme": 1,
+	}
+	for text, want := range cases {
+		if got := len(m.Match(text)); got != want {
+			t.Errorf("%q: %d hits, want %d", text, got, want)
+		}
+	}
+}

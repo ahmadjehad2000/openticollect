@@ -16,7 +16,8 @@ func (s *Store) FindingsSince(t time.Time) ([]models.Finding, error) {
 	rows, err := s.db.Query(
 		`SELECT id, source, source_url, matched_keyword, severity, excerpt, raw,
 		        hash, status, notified_at, created_at, risk_score
-		 FROM findings WHERE created_at >= ? ORDER BY created_at DESC`, cutoff)
+		 FROM findings WHERE created_at >= ? AND status != 'suppressed'
+		 ORDER BY created_at DESC`, cutoff)
 	if err != nil {
 		return nil, fmt.Errorf("store: findings since: %w", err)
 	}

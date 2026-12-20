@@ -14,6 +14,11 @@ type Keyword struct {
 	Severity  string // "info" | "warn" | "critical"
 	Enabled   bool
 	CreatedAt time.Time
+	// Exclude lists terms that cancel a hit when the text contains them, for
+	// brands that share a name ("acme" unless "acme brick").
+	Exclude []string
+	// Sources limits the keyword to these collectors; empty means all.
+	Sources []string
 }
 
 // Asset is a domain the user owns ("owned") or holds only to keep it from
@@ -24,6 +29,33 @@ type Asset struct {
 	Kind      string // "owned" | "defensive"
 	Note      string
 	CreatedAt time.Time
+}
+
+// SuppressRule suppresses new findings that match it. Empty Source or
+// Keyword match any; Scope is "host" (exact host of the source URL),
+// "domain" (its registrable domain) or "text" (case-insensitive substring of
+// the excerpt).
+type SuppressRule struct {
+	ID        int64
+	Source    string
+	Keyword   string
+	Scope     string
+	Value     string
+	Note      string
+	ExpiresAt *time.Time
+	Hits      int
+	CreatedBy string
+	CreatedAt time.Time
+}
+
+// FindingEvent is one entry in a finding's history.
+type FindingEvent struct {
+	ID        int64
+	FindingID int64
+	At        time.Time
+	Actor     string
+	Action    string // "status", "note", "rule"
+	Note      string
 }
 
 type Finding struct {

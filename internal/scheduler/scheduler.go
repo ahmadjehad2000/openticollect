@@ -194,7 +194,7 @@ func (s *Scheduler) runCollector(ctx context.Context, c collectors.Collector) er
 	runCtx, cancel := context.WithTimeout(ctx, collectors.RunTimeout(c, runTimeout))
 	defer cancel()
 	in := collectors.Input{
-		Keywords: keywords, Assets: assets, HTTP: s.http, Tor: s.tor,
+		Keywords: collectors.KeywordsFor(keywords, c.Name()), Assets: assets, HTTP: s.http, Tor: s.tor,
 		Logger: s.log.With("collector", c.Name()),
 		State:  s.store.StateFor(c.Name()),
 		Shared: s.store.StateFor(collectors.SharedStateName),
@@ -249,7 +249,17 @@ func (s *Scheduler) runCollector(ctx context.Context, c collectors.Collector) er
 		for _, err := range enrichFindings(s.store, inserted) {
 			s.log.Warn("scheduler: enrichment failed", "collector", c.Name(), "err", err)
 		}
-		s.dispatch(ctx, inserted)
+		// Findings a suppression rule caught on arrival are kept as evidence
+		// but never alerted on.
+		var alert []models.Finding
+		for _, f := range inserted {
+			if f.Status == "new" {
+				alert = append(alert, f)
+			}
+		}
+		if len(alert) > 0 {
+			s.dispatch(ctx, alert)
+		}
 		s.correlate(ctx)
 	}
 	return runErr

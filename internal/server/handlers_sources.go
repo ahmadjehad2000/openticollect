@@ -147,7 +147,7 @@ func (s *Server) handleSourceTest(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	res, runErr := col.Run(ctx, collectors.Input{
-		Keywords: keywords,
+		Keywords: collectors.KeywordsFor(keywords, col.Name()),
 		Assets:   assets,
 		HTTP:     collectors.DefaultHTTPClient(),
 		Tor:      tor,

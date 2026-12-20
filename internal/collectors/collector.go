@@ -6,6 +6,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -131,4 +132,16 @@ func All(cfg *config.Config) []Collector {
 		NewDomainWatch(cfg),
 		NewGitHub(cfg),
 	}
+}
+
+// KeywordsFor returns the keywords that apply to a collector: those with no
+// collector scope, and those whose scope names it.
+func KeywordsFor(kws []models.Keyword, collector string) []models.Keyword {
+	out := make([]models.Keyword, 0, len(kws))
+	for _, k := range kws {
+		if len(k.Sources) == 0 || slices.Contains(k.Sources, collector) {
+			out = append(out, k)
+		}
+	}
+	return out
 }

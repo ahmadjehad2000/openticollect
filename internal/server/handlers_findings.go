@@ -7,7 +7,9 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
+	"golang.org/x/net/publicsuffix"
 	"openticollect/internal/ioc"
 	"openticollect/internal/models"
 	"openticollect/internal/notifier"
@@ -119,9 +121,66 @@ type findingPanelData struct {
 	models.Finding
 	Indicators  []models.Indicator
 	Credentials []ioc.Credential
+	Events      []models.FindingEvent
+	// Host and Domain of the source URL, offered as "Suppress similar" scopes.
+	Host, Domain string
+}
+
+// renderFindingPanel renders the detail drawer for finding id.
+func (s *Server) renderFindingPanel(w http.ResponseWriter, id int64) {
+	f, err := s.store.GetFinding(id)
+	if err != nil {
+		http.Error(w, "finding not found", http.StatusNotFound)
+		return
+	}
+	inds, _ := s.store.IndicatorsForFinding(id)
+	events, _ := s.store.FindingEvents(id)
+	d := findingPanelData{Finding: f, Indicators: inds, Events: events,
+		Credentials: ioc.ExtractCredentials(f.Excerpt + "\n" + f.Raw)}
+	if u, err := url.Parse(f.SourceURL); err == nil && u.Hostname() != "" && (u.Scheme == "http" || u.Scheme == "https") {
+		d.Host = strings.ToLower(u.Hostname())
+		if reg, err := publicsuffix.EffectiveTLDPlusOne(d.Host); err == nil && reg != d.Host {
+			d.Domain = reg
+		}
+	}
+	s.renderPartial(w, "finding_panel", d)
+}
+
+// actor names who made a change, for finding history: the basic-auth user,
+// or "local" when the console has no login.
+func actor(r *http.Request) string {
+	if u, _, ok := r.BasicAuth(); ok && u != "" {
+		return u
+	}
+	return "local"
 }
 
 func (s *Server) handleFindingDetail(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad id", http.StatusBadRequest)
+		return
+	}
+	s.renderFindingPanel(w, id)
+}
+
+// handleFindingNote adds a note and re-renders the drawer with it.
+func (s *Server) handleFindingNote(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad id", http.StatusBadRequest)
+		return
+	}
+	if err := s.store.AddFindingNote(id, actor(r), r.FormValue("note")); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.renderFindingPanel(w, id)
+}
+
+// handleSuppressSimilar turns a finding into a suppression rule, applies it
+// to the active findings it covers, and suppresses the finding itself.
+func (s *Server) handleSuppressSimilar(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		http.Error(w, "bad id", http.StatusBadRequest)
@@ -132,9 +191,64 @@ func (s *Server) handleFindingDetail(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "finding not found", http.StatusNotFound)
 		return
 	}
-	inds, _ := s.store.IndicatorsForFinding(id)
-	creds := ioc.ExtractCredentials(f.Excerpt + "\n" + f.Raw)
-	s.renderPartial(w, "finding_panel", findingPanelData{Finding: f, Indicators: inds, Credentials: creds})
+	rule := models.SuppressRule{Scope: r.FormValue("scope"), Note: r.FormValue("note"), CreatedBy: actor(r)}
+	switch rule.Scope {
+	case "host", "domain":
+		rule.Value = f.SourceURL
+	case "text":
+		rule.Value = r.FormValue("text")
+	}
+	if r.FormValue("same_source") == "on" {
+		rule.Source = f.Source
+	}
+	if r.FormValue("same_keyword") == "on" {
+		rule.Keyword = f.MatchedKeyword
+	}
+	if days, _ := strconv.Atoi(r.FormValue("days")); days > 0 {
+		t := time.Now().Add(time.Duration(days) * 24 * time.Hour)
+		rule.ExpiresAt = &t
+	}
+	ruleID, err := s.store.CreateSuppressRule(rule)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	n, err := s.store.ApplySuppressRule(ruleID, actor(r))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := s.store.ChangeFindingStatus(id, "suppressed", actor(r),
+		fmt.Sprintf("with rule #%d", ruleID)); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if n == 0 {
+		n = 1 // the finding itself, when it was not active
+	}
+	// No body: the client re-fetches the view (which also closes the
+	// drawer) and confirms with a toast, as for bulk actions.
+	setTrigger(w, "findingsChanged", fmt.Sprintf("Rule #%d added; %d %s suppressed", ruleID, n, plural(n, "finding", "findings")))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+func (s *Server) handleSuppressRuleDelete(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		http.Error(w, "bad id", http.StatusBadRequest)
+		return
+	}
+	if err := s.store.DeleteSuppressRule(id); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 }
 
 // handleFindingStatus changes a finding's status. Because the change moves the
@@ -146,7 +260,7 @@ func (s *Server) handleFindingStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad id", http.StatusBadRequest)
 		return
 	}
-	if err := s.store.SetFindingStatus(id, r.FormValue("status")); err != nil {
+	if err := s.store.ChangeFindingStatus(id, r.FormValue("status"), actor(r), ""); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -172,7 +286,7 @@ func (s *Server) handleFindingsBulk(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		if err := s.store.SetFindingStatus(id, action); err != nil {
+		if err := s.store.ChangeFindingStatus(id, action, actor(r), "(bulk)"); err != nil {
 			s.log.Warn("server: bulk status update failed", "id", id, "err", err)
 			continue
 		}

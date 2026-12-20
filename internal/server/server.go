@@ -130,6 +130,7 @@ func (s *Server) funcMap() template.FuncMap {
 		"agoPtr":        agoPtr,
 		"navCount":      func(n int) navCount { return navCount{N: n} },
 		"elapsed":       elapsed,
+		"join":          strings.Join,
 	}
 }
 
@@ -184,11 +185,17 @@ func (s *Server) routes() {
 	mux.HandleFunc("GET /findings/{id}", s.handleFindingDetail)
 	mux.HandleFunc("POST /findings/{id}/status", s.handleFindingStatus)
 	mux.HandleFunc("POST /findings/{id}/resend", s.handleFindingResend)
+	mux.HandleFunc("POST /findings/{id}/notes", s.handleFindingNote)
+	mux.HandleFunc("POST /findings/{id}/suppress-similar", s.handleSuppressSimilar)
+	mux.HandleFunc("POST /suppress-rules/{id}/delete", s.handleSuppressRuleDelete)
 	mux.HandleFunc("GET /sources", s.handleSources)
 	mux.HandleFunc("POST /sources/{name}/toggle", s.handleSourceToggle)
 	mux.HandleFunc("POST /sources/{name}/test", s.handleSourceTest)
 	mux.HandleFunc("GET /keywords", s.handleKeywords)
 	mux.HandleFunc("POST /keywords", s.handleKeywordAdd)
+	mux.HandleFunc("POST /keywords/bulk", s.handleKeywordBulk)
+	mux.HandleFunc("GET /keywords.csv", s.handleKeywordExport)
+	mux.HandleFunc("POST /keywords/import", s.handleKeywordImport)
 	mux.HandleFunc("POST /keywords/{id}/toggle", s.handleKeywordToggle)
 	mux.HandleFunc("POST /keywords/{id}/delete", s.handleKeywordDelete)
 	mux.HandleFunc("POST /assets", s.handleAssetAdd)

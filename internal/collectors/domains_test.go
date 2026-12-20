@@ -108,3 +108,13 @@ func TestAssetsJoinDomainMonitoring(t *testing.T) {
 		t.Fatalf("owned asset label missing from brand terms: %+v", terms)
 	}
 }
+
+func TestKeywordsForCollector(t *testing.T) {
+	all := []models.Keyword{kw("acme.com", "warn"), {Value: "acme", Kind: "literal", Sources: []string{"pastes", "telegram"}}}
+	if got := KeywordsFor(all, "pastes"); len(got) != 2 {
+		t.Fatalf("pastes gets %d keywords, want 2", len(got))
+	}
+	if got := KeywordsFor(all, "lookalike"); len(got) != 1 || got[0].Value != "acme.com" {
+		t.Fatalf("lookalike gets %+v, want only the unscoped keyword", got)
+	}
+}

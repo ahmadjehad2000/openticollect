@@ -105,35 +105,67 @@ func (l *Lookalike) Run(ctx context.Context, in Input) (Result, error) {
 		cache.save(live, absent, now)
 		in.Logger.Info("lookalike: scan complete", "domain", d.Domain,
 			"candidates", len(all), "checked", len(cands), "registered", len(live))
+		// Web probes and registration lookups are network-bound and slow (up
+		// to 12s each), so they run a few at a time; the budgets still count
+		// in result order.
+		type job struct {
+			f             models.Finding
+			r             dnsResult
+			probe, enrich bool
+		}
+		var jobs []job
 		for _, r := range live {
 			if ownedBy(r.domain, owned) {
 				continue
 			}
-			f := l.finding(d, r)
-			defensive := false
+			j := job{f: l.finding(d, r), r: r}
 			if probes < l.probeMax {
 				probes++
-				if pr, ok := l.probe(ctx, in.HTTP, r.domain, m, owned); ok {
-					switch {
-					case pr.defensive:
-						defensive = true
-						f.Severity = "info"
-						f.Excerpt += fmt.Sprintf(" It redirects to %s, which you own: "+
-							"likely a defensive registration.", pr.finalHost)
-					case pr.named:
-						f.Severity = "critical"
-						f.Excerpt += fmt.Sprintf(" Web page %q names your brand: "+
-							"likely impersonation.", pr.title)
-					case pr.title != "":
-						f.Excerpt += fmt.Sprintf(" Web page title: %q.", pr.title)
-					}
-				}
+				j.probe = true
 			}
 			if enriched < l.enrichMax && l.rdapURL != "" {
 				enriched++
-				l.enrich(ctx, in, st, rv, &f, r, defensive)
+				j.enrich = true
 			}
-			res.Findings = append(res.Findings, f)
+			jobs = append(jobs, j)
+		}
+		sem := make(chan struct{}, 8)
+		var wg sync.WaitGroup
+		for i := range jobs {
+			if !jobs[i].probe && !jobs[i].enrich {
+				continue
+			}
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(j *job) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				defensive := false
+				if j.probe {
+					if pr, ok := l.probe(ctx, in.HTTP, j.r.domain, m, owned); ok {
+						switch {
+						case pr.defensive:
+							defensive = true
+							j.f.Severity = "info"
+							j.f.Excerpt += fmt.Sprintf(" It redirects to %s, which you own: "+
+								"likely a defensive registration.", pr.finalHost)
+						case pr.named:
+							j.f.Severity = "critical"
+							j.f.Excerpt += fmt.Sprintf(" Web page %q names your brand: "+
+								"likely impersonation.", pr.title)
+						case pr.title != "":
+							j.f.Excerpt += fmt.Sprintf(" Web page title: %q.", pr.title)
+						}
+					}
+				}
+				if j.enrich {
+					l.enrich(ctx, in, st, rv, &j.f, j.r, defensive)
+				}
+			}(&jobs[i])
+		}
+		wg.Wait()
+		for _, j := range jobs {
+			res.Findings = append(res.Findings, j.f)
 		}
 	}
 	return res, nil

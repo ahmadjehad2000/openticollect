@@ -93,3 +93,30 @@ CREATE TABLE IF NOT EXISTS assets (
   note TEXT NOT NULL DEFAULT '',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- suppress_rules mark matching new findings as suppressed on arrival. They
+-- are stored, not dropped, so evidence and hit counts survive.
+CREATE TABLE IF NOT EXISTS suppress_rules (
+  id INTEGER PRIMARY KEY,
+  source TEXT NOT NULL DEFAULT '',   -- '' = any collector
+  keyword TEXT NOT NULL DEFAULT '',  -- '' = any keyword
+  scope TEXT NOT NULL CHECK (scope IN ('host','domain','text')),
+  value TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  expires_at DATETIME,
+  hits INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- finding_events is each finding's history: status changes, notes, and
+-- suppression by rule, with who did it.
+CREATE TABLE IF NOT EXISTS finding_events (
+  id INTEGER PRIMARY KEY,
+  finding_id INTEGER NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+  at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_finding_events_finding ON finding_events(finding_id, at);

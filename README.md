@@ -69,6 +69,8 @@ without losing your place.
 | **Triage drawer** | A finding opens beside the list. It shows the risk score, source link, excerpt, extracted indicators, and leaked credentials with passwords masked. One click marks it reviewed or suppressed, and the list updates in place. |
 | **Fast filters** | Severity, risk floor, and sort order apply as you click. Choose several sources at once in one popover. |
 | **Bulk triage** | Tick rows and a floating bar acts on all of them at once. |
+| **Suppress similar** | From a noisy finding, make a rule in two clicks: same host, same registrable domain, or text that contains a phrase, optionally for one collector and keyword, forever or for 30 or 90 days. Matching active findings are suppressed at once; new ones arrive suppressed, are never alerted on, and are kept as evidence with a hit count. |
+| **Notes and history** | Each finding keeps a timeline of notes and status changes, with who made them (the login user, or `local` without a login). |
 | **Live updates** | Dashboard, Findings, Archive, and Sources refresh themselves every 30 seconds, and the sidebar shows which collectors are running right now. A refresh waits while you are working (drawer open, rows ticked, typing, a filter open) and pauses in background tabs. One switch pauses it, remembered per browser. Collectors keep their own schedules: the 30 seconds is the console, not the crawl rate. |
 | **Keyboard** | On Findings, `j` and `k` move between rows, `Enter` opens one, and `Esc` closes it. |
 | **Phones** | The sidebar folds into a menu, the list keeps time, source, excerpt, and risk on screen, and the drawer opens full-screen with its actions in thumb reach. |
@@ -111,8 +113,8 @@ without losing your place.
 | Archive | reviewed and suppressed findings, which can be restored |
 | Correlation | correlated alerts and custom correlation rules |
 | Analytics | findings over time, yield per source, and the indicator mix |
-| Sources | live status (running now and for how long), last error, health, and next run for each collector; test any source on demand |
-| Keywords | your watchlist: literal or regex, each with a severity, enabled or paused |
+| Sources | live status (running now and for how long), last error, health, and next run for each collector; test any source on demand; auto-paused and degraded sources say why |
+| Keywords | your watchlist (literal or regex, a severity, optional exclusions and collector scope), bulk add, CSV import and export, your owned and defensive domains, and suppression rules |
 | Settings | the configuration in effect, with secrets masked, editable in place |
 | Logs | recent application logs |
 
@@ -157,13 +159,15 @@ flowchart LR
    or `hxxps://` are read as written. Literal keywords then match whole words
    only, so a Cyrillic spoof of your brand still matches but `acme` never
    hits `acmecorp`. Regex keywords are case-insensitive and run on the same
-   normalized text.
+   normalized text. A keyword can list exclusions (`acme` unless the text
+   says `acme brick`) and be limited to some collectors. Suppression rules
+   then mark known noise as suppressed instead of alerting.
 3. **Enrich.** Each hit is parsed for indicators (IPs, domains, URLs, emails,
    hashes, CVEs, crypto addresses) and leaked credentials, which are masked,
    then scored. Only real domains count (a known public suffix, or a Tor
    onion address), and private, loopback and link-local IPs are ignored.
 4. **Correlate.** The same keyword or indicator appearing across sources is
-   promoted to a higher-confidence alert.
+   promoted to a higher-confidence alert. Suppressed findings do not count.
 5. **Notify.** New findings go to a signed webhook and/or email, filtered by
    minimum severity.
 

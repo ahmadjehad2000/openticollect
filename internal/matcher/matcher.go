@@ -30,11 +30,34 @@ type Matcher struct {
 type foldedLiteral struct {
 	keyword models.Keyword
 	folded  string
+	exclude []string // normalized terms that cancel a hit
 }
 
 type compiledRegex struct {
 	keyword models.Keyword
 	re      *regexp.Regexp
+	exclude []string
+}
+
+// excludeTerms normalizes a keyword's exclusions the same way as text.
+func excludeTerms(k models.Keyword) []string {
+	var out []string
+	for _, t := range k.Exclude {
+		if n := normalizeKeyword(t); n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// excluded reports whether normalized text contains any exclusion term.
+func excluded(normalized string, terms []string) bool {
+	for _, t := range terms {
+		if strings.Contains(normalized, t) {
+			return true
+		}
+	}
+	return false
 }
 
 // New builds a Matcher. Disabled keywords and regexes that fail to compile are
@@ -51,10 +74,10 @@ func New(keywords []models.Keyword) *Matcher {
 			if err != nil {
 				continue
 			}
-			m.regexes = append(m.regexes, compiledRegex{keyword: k, re: re})
+			m.regexes = append(m.regexes, compiledRegex{keyword: k, re: re, exclude: excludeTerms(k)})
 		default: // "literal"
 			m.literals = append(m.literals, foldedLiteral{
-				keyword: k, folded: normalizeKeyword(k.Value),
+				keyword: k, folded: normalizeKeyword(k.Value), exclude: excludeTerms(k),
 			})
 		}
 	}
@@ -66,7 +89,8 @@ func New(keywords []models.Keyword) *Matcher {
 // forms and homoglyphs no longer hide a match. Literal keywords then match
 // whole words only, so "acme" never hits "acmecorp" and "book" never hits
 // "facebook". Regex keywords run case-insensitively over the same normalized
-// text. Hit.Index is a byte offset in the original text.
+// text. A keyword's exclusion terms anywhere in the text cancel its hit
+// ("acme" unless "acme brick"). Hit.Index is a byte offset in the original text.
 func (m *Matcher) Match(text string) []Hit {
 	var hits []Hit
 	normalized, offsets := normalize(text)
@@ -74,12 +98,12 @@ func (m *Matcher) Match(text string) []Hit {
 		if lk.folded == "" {
 			continue
 		}
-		if idx := indexWholeWord(normalized, lk.folded); idx >= 0 {
+		if idx := indexWholeWord(normalized, lk.folded); idx >= 0 && !excluded(normalized, lk.exclude) {
 			hits = append(hits, Hit{Keyword: lk.keyword, Index: offsets[idx]})
 		}
 	}
 	for _, cr := range m.regexes {
-		if loc := cr.re.FindStringIndex(normalized); loc != nil {
+		if loc := cr.re.FindStringIndex(normalized); loc != nil && !excluded(normalized, cr.exclude) {
 			hits = append(hits, Hit{Keyword: cr.keyword, Index: offsets[loc[0]]})
 		}
 	}
@@ -104,6 +128,11 @@ func Validate(value, kind string) error {
 	case "regex":
 		re, err := compileRegex(value)
 		if err != nil {
+			// Report the error against the pattern as typed, without the
+			// (?i) prefix compileRegex adds.
+			if _, perr := regexp.Compile(value); perr != nil {
+				err = perr
+			}
 			return fmt.Errorf("invalid regular expression: %s", strings.TrimPrefix(err.Error(), "error parsing regexp: "))
 		}
 		if re.MatchString("") {

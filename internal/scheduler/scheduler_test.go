@@ -139,3 +139,19 @@ func TestPartialRunKeepsFindingsAndWarning(t *testing.T) {
 		t.Fatal("warnings must never auto-pause a source")
 	}
 }
+
+// A finding a suppression rule catches on arrival is stored but not alerted.
+func TestRuleSuppressedFindingIsNotAlerted(t *testing.T) {
+	c := warnCollector{}
+	s, st := newTestScheduler(t, c)
+	if _, err := st.CreateSuppressRule(models.SuppressRule{Scope: "host", Value: "p.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.runCollector(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	fs, _, _ := st.ListFindings(store.FindingFilter{Limit: 10})
+	if len(fs) != 1 || fs[0].Status != "suppressed" || fs[0].NotifiedAt != nil {
+		t.Fatalf("findings = %+v; want one suppressed, never notified", fs)
+	}
+}
