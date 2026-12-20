@@ -3,8 +3,12 @@ package server
 import (
 	"crypto/subtle"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -41,6 +45,9 @@ func securityHeaders(next http.Handler) http.Handler {
 		// reappear in the list. "no-store" also keeps the page out of the
 		// back/forward cache. Static assets stay cacheable but revalidate, so a
 		// rebuilt CSS/JS asset is always picked up.
+		if r.TLS != nil {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		if strings.HasPrefix(r.URL.Path, "/static/") {
 			h.Set("Cache-Control", "no-cache")
 		} else {
@@ -75,21 +82,170 @@ func recoverPanic(log *slog.Logger, next http.Handler) http.Handler {
 	})
 }
 
+// sameOrigin refuses cross-site state-changing requests (CSRF). Browsers
+// resend basic-auth credentials automatically, so without this any page the
+// analyst opens could post to the console: change where alerts go, disable
+// sources, or wipe settings. Safe methods and the bearer-token API (which a
+// browser never sends on its own) pass through.
+func sameOrigin(log *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			next.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") || sameOriginRequest(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		log.Warn("refused cross-site request", "method", r.Method, "path", r.URL.Path,
+			"origin", r.Header.Get("Origin"), "fetch_site", r.Header.Get("Sec-Fetch-Site"))
+		http.Error(w, "cross-site request refused", http.StatusForbidden)
+	})
+}
+
+// sameOriginRequest decides from the browser's provenance headers. A request
+// with none of them comes from a script or CLI, not a browser, so it cannot be
+// a forged cross-site request and is allowed.
+func sameOriginRequest(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-origin", "none":
+		return true
+	case "same-site", "cross-site":
+		return false
+	}
+	if o := r.Header.Get("Origin"); o != "" {
+		return o != "null" && urlHost(o) == r.Host
+	}
+	if ref := r.Header.Get("Referer"); ref != "" {
+		return urlHost(ref) == r.Host
+	}
+	return true
+}
+
+func urlHost(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return u.Host
+}
+
+// loginLimiter slows password guessing: after maxFails failures from one
+// client inside failWindow, that client is locked out, for lockBase at first
+// and doubling with each further failure up to lockMax. A success resets it.
+type loginLimiter struct {
+	mu   sync.Mutex
+	now  func() time.Time
+	log  *slog.Logger
+	seen map[string]*loginAttempts
+}
+
+type loginAttempts struct {
+	fails       int
+	first, last time.Time
+	lockedUntil time.Time
+}
+
+const (
+	maxFails   = 10
+	failWindow = 15 * time.Minute
+	lockBase   = time.Minute
+	lockMax    = 15 * time.Minute
+)
+
+func newLoginLimiter(log *slog.Logger) *loginLimiter {
+	return &loginLimiter{now: time.Now, log: log, seen: map[string]*loginAttempts{}}
+}
+
+// locked reports how long the client must still wait, if it is locked out.
+func (l *loginLimiter) locked(client string) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if a := l.seen[client]; a != nil {
+		if d := a.lockedUntil.Sub(l.now()); d > 0 {
+			return d
+		}
+	}
+	return 0
+}
+
+func (l *loginLimiter) fail(client string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	l.prune(now)
+	a := l.seen[client]
+	if a == nil || now.Sub(a.first) > failWindow && a.lockedUntil.Before(now) {
+		a = &loginAttempts{first: now}
+		l.seen[client] = a
+	}
+	a.fails++
+	a.last = now
+	if a.fails >= maxFails {
+		lock := lockBase << min(a.fails-maxFails, 4) // 1, 2, 4, 8, 16 min
+		if lock > lockMax {
+			lock = lockMax
+		}
+		a.lockedUntil = now.Add(lock)
+		l.log.Warn("login locked after repeated failures", "client", client,
+			"failures", a.fails, "locked_for", lock.String())
+	}
+}
+
+func (l *loginLimiter) success(client string) {
+	l.mu.Lock()
+	delete(l.seen, client)
+	l.mu.Unlock()
+}
+
+// prune drops clients idle for over an hour; callers hold l.mu.
+func (l *loginLimiter) prune(now time.Time) {
+	if len(l.seen) < 1024 {
+		return
+	}
+	for k, a := range l.seen {
+		if now.Sub(a.last) > time.Hour && a.lockedUntil.Before(now) {
+			delete(l.seen, k)
+		}
+	}
+}
+
+// clientIP is the connecting address. Behind a reverse proxy every client
+// shares the proxy's address, so a lockout there applies to everyone.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
 // basicAuth guards next with HTTP basic auth. When user or pass is empty it is
 // a no-op (auth disabled). Credentials are compared in constant time.
-func basicAuth(user, pass string, next http.Handler) http.Handler {
+func basicAuth(user, pass string, limit *loginLimiter, next http.Handler) http.Handler {
 	if user == "" || pass == "" {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		client := clientIP(r)
+		if wait := limit.locked(client); wait > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
+			http.Error(w, "too many failed logins; try again later", http.StatusTooManyRequests)
+			return
+		}
 		u, p, ok := r.BasicAuth()
 		if !ok ||
 			subtle.ConstantTimeCompare([]byte(u), []byte(user)) != 1 ||
 			subtle.ConstantTimeCompare([]byte(p), []byte(pass)) != 1 {
+			if ok { // a browser's first, credential-less request is not a guess
+				limit.fail(client)
+			}
 			w.Header().Set("WWW-Authenticate", `Basic realm="openTIcollect"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		limit.success(client)
 		next.ServeHTTP(w, r)
 	})
 }

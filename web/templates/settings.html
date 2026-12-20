@@ -17,6 +17,7 @@
 {{$cur := .Value}}
 <select name="{{.Env}}">{{range .Options}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select>
 {{else if eq .Kind "bool"}}
+<input type="hidden" name="{{.Env}}" value="false">
 <input class="switch" type="checkbox" name="{{.Env}}" value="true"{{if .On}} checked{{end}}>
 {{else if .Secret}}
 <span class="secret-field">

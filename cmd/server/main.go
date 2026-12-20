@@ -82,7 +82,12 @@ func run(logs *logbuf.Buffer) error {
 		Level: logLevel(cfg.LogLevel),
 	})))
 	slog.SetDefault(log)
-	log.Info("starting openTIcollect", "version", version.Version, "addr", cfg.ListenAddr)
+	log.Info("starting openTIcollect", "version", version.Version, "addr", cfg.ListenAddr, "tls", cfg.TLS())
+	if cfg.ExposedWithoutAuth() {
+		log.Warn("SECURITY: listening on " + cfg.ListenAddr + " with no password. Anyone who can reach " +
+			"this port can read leaked credentials and change alert routing. Set BASIC_AUTH_USER and " +
+			"BASIC_AUTH_PASS, or bind LISTEN_ADDR to 127.0.0.1.")
+	}
 	collectors.SetUserAgent(cfg.UserAgent)
 
 	var sinks []notifier.Sink
@@ -153,7 +158,13 @@ func run(logs *logbuf.Buffer) error {
 	listenErr := make(chan error, 1)
 	go func() {
 		log.Info("http server listening", "addr", cfg.ListenAddr)
-		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		var err error
+		if cfg.TLS() {
+			err = httpSrv.ListenAndServeTLS(cfg.TLSCertFile, cfg.TLSKeyFile)
+		} else {
+			err = httpSrv.ListenAndServe()
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			listenErr <- err
 		}
 	}()

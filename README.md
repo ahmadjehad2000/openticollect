@@ -176,6 +176,8 @@ docker compose --profile tor up -d
 ```
 
 That starts the app on http://localhost:8080 with a Tor proxy alongside it.
+The port is published on this machine only; see [Security](#security) before
+opening it to other machines.
 Set `TOR_PROXY=socks5://tor:9050` in `.env` to switch on the dark-web crawl.
 Use `docker compose up -d` to run without Tor.
 
@@ -352,7 +354,39 @@ changed live on the **Settings** page. The ones you are most likely to set:
 | `WEBHOOK_URL`, `WEBHOOK_SECRET`, `SMTP_*` | alerts |
 | `API_KEY` | read API and STIX export |
 | `BASIC_AUTH_USER`, `BASIC_AUTH_PASS` | console password |
-| `DATABASE_PATH`, `LISTEN_ADDR` | storage location and bind address |
+| `TLS_CERT_FILE`, `TLS_KEY_FILE` | serve HTTPS directly (adds HSTS) |
+| `DATABASE_PATH`, `LISTEN_ADDR` | storage location and bind address (default `127.0.0.1:8080`) |
+
+## Security
+
+The console shows leaked credentials and controls where alerts go, so it is
+locked down by default:
+
+- **Local only by default.** It listens on `127.0.0.1:8080`, and Docker
+  Compose publishes the port on the host's loopback. To reach it from other
+  machines, set `BASIC_AUTH_USER` and `BASIC_AUTH_PASS` first, then set
+  `LISTEN_ADDR=:8080` (or change the compose port to `8080:8080`). Listening
+  beyond loopback with no password logs a warning and shows a red banner on
+  every page.
+- **HTTPS.** Basic auth sends the password with every request, so use HTTPS
+  off your own machine. Either set `TLS_CERT_FILE` and `TLS_KEY_FILE`, or run
+  a reverse proxy in front. With [Caddy](https://caddyserver.com), one line
+  in a `Caddyfile` gets a certificate automatically:
+
+  ```
+  intel.example.com {
+      reverse_proxy 127.0.0.1:8080
+  }
+  ```
+
+- **Cross-site requests are refused.** Every change (keywords, triage,
+  settings) must come from the console's own pages; a forged request from
+  another site gets `403`. Scripts that send no browser headers still work,
+  and the read API uses its own bearer token.
+- **Password guessing is throttled.** After 10 failed logins from one
+  address, that address is locked out for a minute, doubling up to 15
+  minutes. Behind a reverse proxy every client shares the proxy's address,
+  so the lockout applies to all of them.
 
 ## Known limits
 

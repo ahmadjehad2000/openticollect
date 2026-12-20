@@ -105,3 +105,16 @@ func TestEveryPageRenders(t *testing.T) {
 		t.Errorf("unknown path = %d, want 404", resp.StatusCode)
 	}
 }
+
+// doAuth GETs / with basic-auth credentials and returns the status.
+func (e *testEnv) doAuth(t *testing.T, user, pass string) int {
+	t.Helper()
+	req, _ := http.NewRequest("GET", e.http.URL+"/", nil)
+	req.SetBasicAuth(user, pass)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	return resp.StatusCode
+}

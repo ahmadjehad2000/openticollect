@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 
@@ -16,7 +17,10 @@ type Config struct {
 	LogLevel      string
 	BasicAuthUser string
 	BasicAuthPass string
-	APIKey        string
+	// TLSCertFile and TLSKeyFile, set together, make the console serve HTTPS.
+	TLSCertFile string
+	TLSKeyFile  string
+	APIKey      string
 
 	WebhookURL         string
 	WebhookSecret      string
@@ -126,11 +130,13 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 	}
 
 	cfg := &Config{
-		ListenAddr:    str("LISTEN_ADDR", ":8080"),
+		ListenAddr:    str("LISTEN_ADDR", "127.0.0.1:8080"),
 		DatabasePath:  str("DATABASE_PATH", "./data/openticollect.db"),
 		LogLevel:      str("LOG_LEVEL", "info"),
 		BasicAuthUser: getenv("BASIC_AUTH_USER"),
 		BasicAuthPass: getenv("BASIC_AUTH_PASS"),
+		TLSCertFile:   strings.TrimSpace(getenv("TLS_CERT_FILE")),
+		TLSKeyFile:    strings.TrimSpace(getenv("TLS_KEY_FILE")),
 		APIKey:        getenv("API_KEY"),
 
 		WebhookURL:         getenv("WEBHOOK_URL"),
@@ -222,6 +228,10 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 	}
 	cfg.FetchWindowDays = window
 
+	if (cfg.TLSCertFile == "") != (cfg.TLSKeyFile == "") {
+		return nil, fmt.Errorf("config: TLS_CERT_FILE and TLS_KEY_FILE must be set together")
+	}
+
 	switch cfg.LogLevel {
 	case "debug", "info", "warn", "error":
 	default:
@@ -258,4 +268,31 @@ func Mask(secret string) string {
 		return "••••"
 	}
 	return "••••" + secret[len(secret)-4:]
+}
+
+// TLS reports whether the console serves HTTPS.
+func (c *Config) TLS() bool { return c.TLSCertFile != "" && c.TLSKeyFile != "" }
+
+// AuthEnabled reports whether basic auth guards the console.
+func (c *Config) AuthEnabled() bool { return c.BasicAuthUser != "" && c.BasicAuthPass != "" }
+
+// ExposedWithoutAuth reports whether the console listens beyond loopback with
+// no password: anyone who can reach the port can read leaked credentials and
+// change where alerts go.
+func (c *Config) ExposedWithoutAuth() bool {
+	return !c.AuthEnabled() && !loopbackAddr(c.ListenAddr)
+}
+
+// loopbackAddr reports whether a listen address only accepts local
+// connections. An empty host (":8080") means every interface.
+func loopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

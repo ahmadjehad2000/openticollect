@@ -180,33 +180,28 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Persist each field. Secret fields left blank are kept unchanged.
+	// Persist only the fields the request carries, so a partial save (a
+	// script, or a forged request) never blanks unrelated settings. The form
+	// sends every field; each bool is preceded by a hidden "false" so an
+	// unchecked box is still present. Secret fields left blank are kept.
 	for _, g := range settingGroups {
 		for _, f := range g.Fields {
+			vals, present := r.PostForm[f.Env]
+			if !present {
+				continue
+			}
+			v := strings.TrimSpace(vals[len(vals)-1])
 			switch {
 			case f.Kind == "bool":
-				v := "false"
-				if r.FormValue(f.Env) == "true" {
-					v = "true"
+				if v != "true" {
+					v = "false"
 				}
-				if err := s.store.PutSetting(f.Env, v); err != nil {
-					s.settingsError(w, err.Error())
-					return
-				}
-			case f.Secret:
-				v := strings.TrimSpace(r.FormValue(f.Env))
-				if v == "" {
-					continue // blank => keep current secret
-				}
-				if err := s.store.PutSetting(f.Env, v); err != nil {
-					s.settingsError(w, err.Error())
-					return
-				}
-			default:
-				if err := s.store.PutSetting(f.Env, strings.TrimSpace(r.FormValue(f.Env))); err != nil {
-					s.settingsError(w, err.Error())
-					return
-				}
+			case f.Secret && v == "":
+				continue // blank => keep current secret
+			}
+			if err := s.store.PutSetting(f.Env, v); err != nil {
+				s.settingsError(w, err.Error())
+				return
 			}
 		}
 	}

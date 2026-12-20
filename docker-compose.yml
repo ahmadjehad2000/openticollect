@@ -3,10 +3,15 @@ services:
     build:
       context: .
     ports:
-      - "8080:8080"
+      # Loopback only. To reach it from other machines, set BASIC_AUTH_USER and
+      # BASIC_AUTH_PASS in .env (and ideally TLS), then change to "8080:8080".
+      - "127.0.0.1:8080:8080"
     env_file: .env
     environment:
       - DATABASE_PATH=/data/openticollect.db
+      # Must listen on every interface inside the container; the ports
+      # mapping above decides who can reach it from outside.
+      - LISTEN_ADDR=:8080
     volumes:
       - ./data:/data
     restart: unless-stopped

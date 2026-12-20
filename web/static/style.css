@@ -580,3 +580,11 @@ pre.raw-json { margin: 10px 0 0; padding: 12px; border: 1px solid var(--line); b
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 140ms; }
+
+/* shown when the console listens beyond loopback with no password */
+.insecure-banner {
+  margin: 16px 0 0; padding: 12px 16px;
+  border: 1px solid rgba(224, 98, 98, 0.5); border-radius: var(--r-control);
+  background: rgba(224, 98, 98, 0.1); color: var(--ink); font-size: var(--t-sm);
+}
+.insecure-banner strong { color: var(--crit); }

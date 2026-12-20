@@ -39,6 +39,7 @@ type Server struct {
 	partials *template.Template
 	mux      http.Handler
 	restart  func() // triggers a graceful self-restart; nil disables it
+	limiter  *loginLimiter
 }
 
 // SetRestart installs the callback used to apply settings changes.
@@ -52,6 +53,7 @@ type pageData struct {
 	Nav         string // active nav item id
 	Auth        bool   // basic auth configured
 	NewCount    int    // findings awaiting triage, shown in the sidebar
+	Insecure    bool   // listening beyond loopback with no password
 	Pulse       pulseData
 	AutoRefresh bool // the page re-fetches its content every 30s while live
 	Data        any
@@ -136,6 +138,7 @@ func (s *Server) funcMap() template.FuncMap {
 func (s *Server) render(w http.ResponseWriter, page string, d pageData) {
 	d.Auth = s.cfg.BasicAuthUser != "" && s.cfg.BasicAuthPass != ""
 	d.NewCount = s.newCount()
+	d.Insecure = s.cfg.ExposedWithoutAuth()
 	d.Pulse = s.pulse()
 	tmpl, ok := s.pages[page]
 	if !ok {
@@ -208,7 +211,8 @@ func (s *Server) routes() {
 	mux.Handle("/api/", s.apiGuard(apiMux))
 
 	// Basic auth (when configured) guards everything except static, health, and API.
-	authed := basicAuth(s.cfg.BasicAuthUser, s.cfg.BasicAuthPass, mux)
+	s.limiter = newLoginLimiter(s.log)
+	authed := basicAuth(s.cfg.BasicAuthUser, s.cfg.BasicAuthPass, s.limiter, mux)
 	guard := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/static/") ||
 			strings.HasPrefix(r.URL.Path, "/api/") ||
@@ -218,7 +222,7 @@ func (s *Server) routes() {
 		}
 		authed.ServeHTTP(w, r)
 	})
-	s.mux = securityHeaders(recoverPanic(s.log, requestLog(s.log, guard)))
+	s.mux = securityHeaders(recoverPanic(s.log, requestLog(s.log, sameOrigin(s.log, guard))))
 }
 
 // truncate shortens s to at most n characters (runes, not bytes, so

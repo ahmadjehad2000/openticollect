@@ -15,6 +15,10 @@ RUN CGO_ENABLED=0 go build \
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates
 COPY --from=build /openticollect /openticollect
+# Inside the container the app must listen on every interface to be reachable
+# through the published port. docker-compose.yml publishes it on the host's
+# loopback only; set BASIC_AUTH_USER/BASIC_AUTH_PASS before exposing it wider.
+ENV LISTEN_ADDR=:8080
 EXPOSE 8080
 
 # Report container health from the app's own /healthz endpoint (busybox wget
