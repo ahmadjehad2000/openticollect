@@ -65,6 +65,7 @@ func run() error {
 	})))
 	slog.SetDefault(log)
 	log.Info("starting openTIcollect", "version", version.Version, "addr", cfg.ListenAddr)
+	collectors.SetUserAgent(cfg.UserAgent)
 
 	var sinks []notifier.Sink
 	if wh := notifier.NewWebhookSink(cfg.WebhookURL, cfg.WebhookSecret,

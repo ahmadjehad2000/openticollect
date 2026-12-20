@@ -71,3 +71,14 @@ CREATE TABLE IF NOT EXISTS indicators (
 CREATE INDEX IF NOT EXISTS idx_indicators_finding ON indicators(finding_id);
 CREATE INDEX IF NOT EXISTS idx_indicators_value   ON indicators(value);
 CREATE INDEX IF NOT EXISTS idx_indicators_kind    ON indicators(kind);
+
+-- collector_state is a small per-collector key/value store: crawl cursors
+-- (e.g. the last Telegram message seen per channel), discovered sources, and
+-- "last done" timestamps. It lets collectors resume instead of re-reading.
+CREATE TABLE IF NOT EXISTS collector_state (
+  source TEXT NOT NULL,
+  key TEXT NOT NULL,
+  value TEXT NOT NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (source, key)
+);

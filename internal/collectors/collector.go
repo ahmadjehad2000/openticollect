@@ -28,6 +28,21 @@ type Input struct {
 	HTTP     *http.Client
 	Tor      *http.Client // nil if Tor disabled
 	Logger   *slog.Logger
+	State    State // persistent per-collector memory; nil => throwaway
+}
+
+// Budgeted is implemented by collectors that need longer than the default
+// per-run time budget (deep crawls, slow APIs).
+type Budgeted interface {
+	Timeout() time.Duration
+}
+
+// RunTimeout returns c's own time budget when it declares one, else def.
+func RunTimeout(c Collector, def time.Duration) time.Duration {
+	if b, ok := c.(Budgeted); ok && b.Timeout() > 0 {
+		return b.Timeout()
+	}
+	return def
 }
 
 // Result is what a collector run produces.
@@ -36,12 +51,26 @@ type Result struct {
 	Findings     []models.Finding
 }
 
-// uaTransport injects the openTIcollect User-Agent on every request.
+// userAgent is sent on every request. It defaults to the openTIcollect
+// version string; SetUserAgent overrides it (HTTP_USER_AGENT), which helps
+// with sites that refuse non-browser clients.
+var userAgent = version.String()
+
+// SetUserAgent overrides the User-Agent for every collector request.
+func SetUserAgent(ua string) {
+	if ua != "" {
+		userAgent = ua
+	}
+}
+
+// uaTransport injects the User-Agent on every request.
 type uaTransport struct{ rt http.RoundTripper }
 
 func (t uaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r2 := r.Clone(r.Context())
-	r2.Header.Set("User-Agent", version.String())
+	if r2.Header.Get("User-Agent") == "" {
+		r2.Header.Set("User-Agent", userAgent)
+	}
 	return t.rt.RoundTrip(r2)
 }
 
@@ -72,5 +101,9 @@ func All(cfg *config.Config) []Collector {
 		NewTelegram(cfg),
 		NewX(cfg),
 		NewDarkweb(cfg),
+		NewRansomware(cfg),
+		NewCertWatch(cfg),
+		NewLookalike(cfg),
+		NewGitHub(cfg),
 	}
 }

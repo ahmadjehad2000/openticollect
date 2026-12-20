@@ -3,9 +3,13 @@ package collectors
 import (
 	"context"
 	"fmt"
+	"io"
+	"mime"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
@@ -14,21 +18,35 @@ import (
 	"openticollect/internal/models"
 )
 
-const (
-	// maxAhmiaResults caps the Ahmia hits processed per keyword.
-	maxAhmiaResults = 20
-	// maxOnionFetch caps how many .onion result pages are fetched via Tor per
-	// run. Kept small — Tor fetches are slow and the run has a time budget.
-	maxOnionFetch = 3
-)
+// maxAhmiaResults caps the Ahmia hits processed per keyword.
+const maxAhmiaResults = 20
 
-// Darkweb discovers dark-web content two ways: it searches the Ahmia clear-net
-// index, and — when a Tor SOCKS5 proxy is configured — fetches the actual
-// .onion result pages plus a watchlist of .onion URLs directly over Tor.
+// Darkweb is a budgeted Tor crawler. Without Tor it still searches the Ahmia
+// clear-net index. With TOR_PROXY set it crawls, concurrently and within a
+// page budget, from these seeds in priority order:
+//
+//  1. ONION_URLS — the user's own watchlist (forums, markets, leak sites)
+//  2. onion results of Ahmia and of any ONION_SEARCH_URLS engines
+//  3. live ransomware data-leak sites, pulled fresh from ransomware.live
+//  4. onion services discovered in earlier runs, rotated through over time
+//
+// From each seed it follows same-site links to DARKWEB_DEPTH. Links to other
+// onion services are not followed immediately; they are remembered and enter
+// later runs as seeds (4), so coverage grows run over run while each run
+// stays bounded.
 type Darkweb struct {
 	ahmiaEnabled bool
 	ahmiaURL     string
 	onionURLs    []string
+	searchURLs   []string
+	ransomSeeds  bool
+	groupsURL    string
+	maxPages     int
+	maxDepth     int
+	perHost      int
+	workers      int
+	discoverMax  int
+	rotateBatch  int
 }
 
 func NewDarkweb(cfg *config.Config) *Darkweb {
@@ -36,15 +54,25 @@ func NewDarkweb(cfg *config.Config) *Darkweb {
 		ahmiaEnabled: cfg.EnableAhmia,
 		ahmiaURL:     "https://ahmia.fi",
 		onionURLs:    cfg.OnionURLs,
+		searchURLs:   cfg.OnionSearchURLs,
+		ransomSeeds:  cfg.DarkwebRansomwareSeeds,
+		groupsURL:    "https://api.ransomware.live/v2/groups",
+		maxPages:     cfg.DarkwebMaxPages,
+		maxDepth:     cfg.DarkwebDepth,
+		perHost:      25,
+		workers:      cfg.TorConcurrency,
+		discoverMax:  1000,
+		rotateBatch:  30,
 	}
 }
 
 func (d *Darkweb) Name() string            { return "darkweb" }
 func (d *Darkweb) Interval() time.Duration { return 60 * time.Minute }
+func (d *Darkweb) Timeout() time.Duration  { return 25 * time.Minute }
 
 func (d *Darkweb) MissingEnv(cfg *config.Config) []string {
-	if !cfg.EnableAhmia && len(cfg.OnionURLs) == 0 {
-		return []string{"ENABLE_AHMIA or ONION_URLS"}
+	if !cfg.EnableAhmia && len(cfg.OnionURLs) == 0 && cfg.TorProxy == "" {
+		return []string{"ENABLE_AHMIA, ONION_URLS or TOR_PROXY"}
 	}
 	return nil
 }
@@ -57,36 +85,56 @@ type onionHit struct {
 	desc  string
 }
 
+// onionHostRe matches v3 onion service hostnames.
+var onionHostRe = regexp.MustCompile(`\b[a-z2-7]{56}\.onion\b`)
+
 func (d *Darkweb) Run(ctx context.Context, in Input) (Result, error) {
 	m := matcher.New(in.Keywords)
+	st := stateOf(in)
 	var res Result
+	var seeds []string
+
+	seeds = append(seeds, d.onionURLs...)
 
 	if d.ahmiaEnabled {
 		token, err := d.ahmiaToken(ctx, in.HTTP)
 		if err != nil {
 			in.Logger.Warn("darkweb: ahmia unavailable", "err", err)
 		} else {
-			d.searchAhmia(ctx, in, m, token, &res)
+			seeds = append(seeds, d.searchAhmia(ctx, in, token, &res)...)
 		}
 	}
 
-	if len(d.onionURLs) > 0 {
-		if in.Tor == nil {
-			in.Logger.Warn("darkweb: ONION_URLS set but TOR_PROXY is unconfigured; skipping onion watchlist")
-		} else {
-			d.crawlOnions(ctx, in, m, &res)
+	if in.Tor == nil {
+		if len(d.onionURLs) > 0 || len(d.searchURLs) > 0 {
+			in.Logger.Warn("darkweb: TOR_PROXY unset; only Ahmia's index is searched")
 		}
+		return res, nil
 	}
+
+	seeds = append(seeds, d.searchEngines(ctx, in, m, &res)...)
+	if d.ransomSeeds {
+		dls, err := d.leakSites(ctx, in.HTTP)
+		if err != nil {
+			in.Logger.Warn("darkweb: ransomware leak-site seeds unavailable", "err", err)
+		}
+		seeds = append(seeds, dls...)
+	}
+	seeds = append(seeds, d.rotateDiscovered(st)...)
+
+	found := d.crawl(ctx, in, m, seeds, &res)
+	d.remember(st, found)
 	return res, nil
 }
 
-// searchAhmia runs an Ahmia search per keyword, records each result, and — when
-// Tor is available — fetches the actual .onion pages and scans their content.
-func (d *Darkweb) searchAhmia(ctx context.Context, in Input, m *matcher.Matcher,
-	token url.Values, res *Result) {
-	onionFetched := 0
+// --- Ahmia (clear web) ---
+
+// searchAhmia runs an Ahmia search per keyword, records each result as a
+// finding, and returns the result URLs as crawl seeds.
+func (d *Darkweb) searchAhmia(ctx context.Context, in Input, token url.Values, res *Result) []string {
+	var seeds []string
 	for _, kw := range in.Keywords {
-		if !kw.Enabled {
+		if !kw.Enabled || kw.Kind != "literal" {
 			continue
 		}
 		hits, err := d.ahmiaSearch(ctx, in.HTTP, token, kw.Value)
@@ -105,31 +153,14 @@ func (d *Darkweb) searchAhmia(ctx context.Context, in Input, m *matcher.Matcher,
 				Hash:           models.HashFinding("darkweb", h.url, kw.Value),
 				Status:         "new",
 			})
-		}
-		// Fetch the real .onion pages over Tor and scan their content — this
-		// goes beyond Ahmia's index to the dark-web sources themselves.
-		if in.Tor == nil {
-			continue
-		}
-		for _, h := range hits {
-			if onionFetched >= maxOnionFetch {
-				return
-			}
-			onionFetched++
-			doc, ferr := fetchDoc(ctx, in.Tor, h.url)
-			if ferr != nil {
-				in.Logger.Warn("darkweb: onion fetch failed", "url", h.url, "err", ferr)
-				continue
-			}
-			res.ItemsFetched++
-			res.Findings = append(res.Findings,
-				scanText("darkweb", h.url, extractCorpus(doc), "", m)...)
+			seeds = append(seeds, h.url)
 		}
 	}
+	return seeds
 }
 
 // ahmiaToken fetches Ahmia's home page and extracts the hidden form token that
-// its search endpoint now requires.
+// its search endpoint requires.
 func (d *Darkweb) ahmiaToken(ctx context.Context, client *http.Client) (url.Values, error) {
 	doc, err := fetchDoc(ctx, client, d.ahmiaURL+"/")
 	if err != nil {
@@ -192,54 +223,265 @@ func ahmiaOnionURL(href string) string {
 	return ""
 }
 
-// crawlOnions fetches each watchlisted .onion site and follows its same-host
-// links one level deep, so a single configured onion yields broader coverage.
-func (d *Darkweb) crawlOnions(ctx context.Context, in Input, m *matcher.Matcher, res *Result) {
-	const maxOnionPages = 30
-	const maxOnionLinks = 6
+// --- other seed sources ---
 
+// searchEngines queries each ONION_SEARCH_URLS template ("{q}" = keyword),
+// scans the result page itself, and returns every onion URL it links to.
+func (d *Darkweb) searchEngines(ctx context.Context, in Input, m *matcher.Matcher,
+	res *Result) []string {
+	var seeds []string
+	for _, tmpl := range d.searchURLs {
+		if !strings.Contains(tmpl, "{q}") {
+			continue
+		}
+		for _, kw := range in.Keywords {
+			if !kw.Enabled || kw.Kind != "literal" {
+				continue
+			}
+			u := strings.ReplaceAll(tmpl, "{q}", url.QueryEscape(kw.Value))
+			client := in.HTTP
+			if strings.Contains(u, ".onion") {
+				client = in.Tor
+			}
+			body, _, err := fetchPage(ctx, client, u)
+			if err != nil {
+				in.Logger.Warn("darkweb: onion search engine failed", "url", u, "err", err)
+				continue
+			}
+			res.ItemsFetched++
+			seeds = append(seeds, onionURLsIn(body)...)
+		}
+	}
+	return seeds
+}
+
+// leakSites returns the currently available ransomware data-leak-site URLs.
+func (d *Darkweb) leakSites(ctx context.Context, client *http.Client) ([]string, error) {
+	var groups []struct {
+		Locations []struct {
+			Slug      string `json:"slug"`
+			FQDN      string `json:"fqdn"`
+			Type      string `json:"type"`
+			Available bool   `json:"available"`
+			Enabled   bool   `json:"enabled"`
+		} `json:"locations"`
+	}
+	if err := fetchJSON(ctx, client, http.MethodGet, d.groupsURL, nil, nil, &groups); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, g := range groups {
+		for _, l := range g.Locations {
+			if !l.Available || !strings.HasSuffix(l.FQDN, ".onion") {
+				continue
+			}
+			if l.Type != "" && !strings.EqualFold(l.Type, "DLS") {
+				continue
+			}
+			u := l.Slug
+			if !strings.HasPrefix(u, "http") {
+				u = "http://" + l.FQDN + "/"
+			}
+			out = append(out, u)
+		}
+	}
+	return out, nil
+}
+
+// rotateDiscovered returns the next batch of remembered onion services,
+// advancing a persisted offset so the whole set is covered over time.
+func (d *Darkweb) rotateDiscovered(st State) []string {
+	all := stateStrings(st, "discovered")
+	if len(all) == 0 {
+		return nil
+	}
+	off := int(stateInt(st, "rotate")) % len(all)
+	var out []string
+	for i := 0; i < d.rotateBatch && i < len(all); i++ {
+		out = append(out, "http://"+all[(off+i)%len(all)]+"/")
+	}
+	setStateInt(st, "rotate", int64((off+d.rotateBatch)%len(all)))
+	return out
+}
+
+// remember adds newly seen onion hosts to the persisted discovery set.
+func (d *Darkweb) remember(st State, found map[string]bool) {
+	all := stateStrings(st, "discovered")
+	have := map[string]bool{}
+	for _, h := range all {
+		have[h] = true
+	}
+	for h := range found {
+		if !have[h] && len(all) < d.discoverMax {
+			have[h] = true
+			all = append(all, h)
+		}
+	}
+	setStateStrings(st, "discovered", all)
+}
+
+// --- crawler ---
+
+type crawlTask struct {
+	url   string
+	depth int
+}
+
+// crawl fetches seeds and their same-site links level by level, concurrently,
+// within the page and per-host budgets. It returns onion hosts seen in links
+// to other sites, for discovery.
+func (d *Darkweb) crawl(ctx context.Context, in Input, m *matcher.Matcher, seeds []string,
+	res *Result) map[string]bool {
+	var mu sync.Mutex
 	visited := map[string]bool{}
-	queue := make([]scrapeTask, 0, len(d.onionURLs))
-	for _, o := range d.onionURLs {
-		queue = append(queue, scrapeTask{url: o, depth: 0})
+	perHost := map[string]int{}
+	found := map[string]bool{}
+	pages, failures := 0, 0
+
+	// admit reserves budget for a URL; it must be called with mu held.
+	admit := func(raw string) (string, bool) {
+		u, err := url.Parse(strings.TrimSpace(raw))
+		if err != nil || !strings.HasSuffix(u.Hostname(), ".onion") {
+			return "", false
+		}
+		if u.Scheme == "" {
+			u.Scheme = "http"
+		}
+		u.Fragment = ""
+		key := u.String()
+		if visited[key] || perHost[u.Hostname()] >= d.perHost || len(visited) >= d.maxPages {
+			return "", false
+		}
+		visited[key] = true
+		perHost[u.Hostname()]++
+		return key, true
 	}
 
-	for len(queue) > 0 && len(visited) < maxOnionPages {
-		task := queue[0]
-		queue = queue[1:]
-
-		norm := normalizeURL(task.url)
-		if norm == "" || visited[norm] {
-			continue
+	var level []crawlTask
+	mu.Lock()
+	for _, s := range seeds {
+		if u, ok := admit(s); ok {
+			level = append(level, crawlTask{url: u})
 		}
-		visited[norm] = true
+	}
+	mu.Unlock()
 
-		u, err := url.Parse(task.url)
-		if err != nil {
-			in.Logger.Warn("darkweb: bad onion URL", "url", task.url, "err", err)
-			continue
-		}
-		doc, err := fetchDoc(ctx, in.Tor, task.url)
-		if err != nil {
-			in.Logger.Warn("darkweb: onion fetch failed", "url", task.url, "err", err)
-			continue
-		}
-		res.ItemsFetched++
-		links := sameHostLinks(doc, u)
-		res.Findings = append(res.Findings,
-			scanText("darkweb", task.url, extractCorpus(doc), "", m)...)
+	for depth := 0; len(level) > 0 && ctx.Err() == nil; depth++ {
+		var next []crawlTask
+		jobs := make(chan crawlTask)
+		var wg sync.WaitGroup
+		for w := 0; w < d.workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for t := range jobs {
+					body, doc, err := fetchPage(ctx, in.Tor, t.url)
+					if err != nil {
+						mu.Lock()
+						failures++
+						mu.Unlock()
+						in.Logger.Debug("darkweb: onion fetch failed", "url", t.url, "err", err)
+						continue
+					}
+					base, _ := url.Parse(t.url)
+					corpus := body
+					var links []string
+					if doc != nil {
+						links = sameHostLinks(doc, base)
+						corpus = extractCorpus(doc)
+					}
+					fs := scanText("darkweb", t.url, corpus, "", m)
+					others := onionURLsIn(body)
 
-		if task.depth < 1 {
-			added := 0
-			for _, l := range links {
-				if added >= maxOnionLinks {
-					break
+					mu.Lock()
+					pages++
+					res.ItemsFetched++
+					res.Findings = append(res.Findings, fs...)
+					for _, h := range others {
+						if host := hostOf(h); host != "" && host != base.Hostname() {
+							found[host] = true
+						}
+					}
+					if t.depth < d.maxDepth {
+						for _, l := range links {
+							if u, ok := admit(l); ok {
+								next = append(next, crawlTask{url: u, depth: t.depth + 1})
+							}
+						}
+					}
+					mu.Unlock()
 				}
-				if !visited[normalizeURL(l)] {
-					queue = append(queue, scrapeTask{url: l, depth: task.depth + 1})
-					added++
-				}
+			}()
+		}
+	feed:
+		for _, t := range level {
+			select {
+			case <-ctx.Done():
+				break feed
+			case jobs <- t:
 			}
 		}
+		close(jobs)
+		wg.Wait()
+		level = next
 	}
+	in.Logger.Info("darkweb: crawl complete", "seeds", len(seeds), "pages", pages,
+		"failed", failures, "sites", len(perHost), "discovered_links", len(found))
+	return found
+}
+
+// fetchPage GETs a URL and returns its text body, plus a parsed document when
+// it is HTML. Binary content (archives, images) is refused unread.
+func fetchPage(ctx context.Context, client *http.Client, u string) (string, *goquery.Document, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return "", nil, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", nil, fmt.Errorf("%s: status %d", u, resp.StatusCode)
+	}
+	mt, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	isHTML := mt == "" || mt == "text/html" || mt == "application/xhtml+xml"
+	if !isHTML && !strings.HasPrefix(mt, "text/") && mt != "application/json" {
+		return "", nil, fmt.Errorf("%s: skipped content type %q", u, mt)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return "", nil, err
+	}
+	body := string(b)
+	if !isHTML {
+		return body, nil, nil
+	}
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(body))
+	if err != nil {
+		return body, nil, nil
+	}
+	return body, doc, nil
+}
+
+// onionURLsIn returns a root URL for every v3 onion host mentioned in text.
+func onionURLsIn(text string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, h := range onionHostRe.FindAllString(strings.ToLower(text), -1) {
+		if !seen[h] {
+			seen[h] = true
+			out = append(out, "http://"+h+"/")
+		}
+	}
+	return out
+}
+
+func hostOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
 }

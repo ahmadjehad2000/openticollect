@@ -26,6 +26,12 @@ type Signals struct {
 // brand/leak exposure. Dark-web, paste and credential sources rank highest.
 var sourceTrust = map[string]int{
 	"darkweb":       15,
+	"ransomware":    15,
+	"github":        14,
+	"lookalike":     13,
+	"certwatch":     11,
+	"pastebin":      12,
+	"x":             8,
 	"correlation":   15,
 	"secretscanner": 14,
 	"hibp":          13,
