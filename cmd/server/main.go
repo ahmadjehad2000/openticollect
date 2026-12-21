@@ -6,10 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -32,10 +35,49 @@ var errRestart = errors.New("restart requested")
 const schedulerStopTimeout = 15 * time.Second
 
 func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "-version" || os.Args[1] == "--version" || os.Args[1] == "version") {
-		fmt.Println(version.String())
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "-version", "--version", "version":
+			fmt.Println(version.String())
+			return
+		case "service":
+			os.Exit(serviceCommand(os.Args[2:]))
+		}
+	}
+	// -dir is where .env and data/ live. The Windows service passes it,
+	// because services start in C:\Windows\System32.
+	if dir := argValue(os.Args[1:], "-dir"); dir != "" {
+		if err := os.Chdir(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "openticollect: -dir %s: %v\n", dir, err)
+			os.Exit(1)
+		}
+	}
+
+	if isWindowsService() {
+		// A service has no console: log to data/openticollect.log.
+		logOut = newRotatingFile(filepath.Join("data", "openticollect.log"), 10<<20, 3)
+		slog.SetDefault(slog.New(slog.NewJSONHandler(logOut, nil)))
+		if err := runService(serve); err != nil {
+			slog.Error("service failed", "err", err)
+			os.Exit(1)
+		}
 		return
 	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if err := serve(ctx); err != nil {
+		slog.Error("startup failed", "err", err)
+		os.Exit(1)
+	}
+}
+
+// logOut receives the application log: stdout, or a file under a service.
+var logOut io.Writer = os.Stdout
+
+// serve runs openTIcollect until ctx is cancelled, restarting in-process
+// after each settings save.
+func serve(ctx context.Context) error {
 	// The log buffer outlives restarts so the Logs page keeps its history.
 	logs := logbuf.New(500)
 	// The environment the process started with. Each run starts from it, so
@@ -43,22 +85,37 @@ func main() {
 	pristine := os.Environ()
 	for {
 		config.RestoreEnv(pristine)
-		err := run(logs)
+		err := run(ctx, logs)
 		if errors.Is(err, errRestart) {
 			// Restart in-process: run builds config, store, scheduler and server
 			// again from scratch. This works the same on every OS (Windows has
 			// no exec), keeps the PID, and so does not confuse service managers.
 			continue
 		}
-		if err != nil {
-			slog.Error("startup failed", "err", err)
-			os.Exit(1)
-		}
-		return
+		return err
 	}
 }
 
-func run(logs *logbuf.Buffer) error {
+// argValue returns the value after flag in args ("-dir x" or "-dir=x").
+func argValue(args []string, flag string) string {
+	for i, a := range args {
+		if a == flag || a == "-"+flag {
+			if i+1 < len(args) {
+				return args[i+1]
+			}
+			return ""
+		}
+		if v, ok := strings.CutPrefix(a, flag+"="); ok {
+			return v
+		}
+		if v, ok := strings.CutPrefix(a, "-"+flag+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+func run(ctx context.Context, logs *logbuf.Buffer) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
@@ -98,7 +155,7 @@ func run(logs *logbuf.Buffer) error {
 		}
 	}
 
-	log := slog.New(logs.Handler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+	log := slog.New(logs.Handler(slog.NewJSONHandler(logOut, &slog.HandlerOptions{
 		Level: logLevel(cfg.LogLevel),
 	})))
 	slog.SetDefault(log)
@@ -151,9 +208,6 @@ func run(logs *logbuf.Buffer) error {
 		return fmt.Errorf("server: %w", err)
 	}
 	srv.SetBaseline(baseline)
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	schedCtx, stopSched := context.WithCancel(ctx)
 	defer stopSched()
