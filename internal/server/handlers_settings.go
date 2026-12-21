@@ -55,6 +55,7 @@ var settingGroups = []struct {
 		{Env: "PULSEDIVE_API_KEY", Label: "Pulsedive", Kind: "text", Secret: true},
 		{Env: "INTELX_API_KEY", Label: "IntelX", Kind: "text", Secret: true},
 		{Env: "NVD_API_KEY", Label: "NVD (optional)", Kind: "text", Secret: true},
+		{Env: "URLSCAN_API_KEY", Label: "urlscan.io (optional; raises the search limit)", Kind: "text", Secret: true},
 		{Env: "GITHUB_TOKEN", Label: "GitHub token (code leak search)", Kind: "text", Secret: true},
 	}},
 	{"Sources", []settingField{

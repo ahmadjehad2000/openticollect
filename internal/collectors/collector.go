@@ -160,6 +160,9 @@ func All(cfg *config.Config) []Collector {
 		NewRansomware(cfg),
 		NewCertWatch(cfg),
 		NewLookalike(cfg),
+		NewPhishFeeds(cfg),
+		NewURLScan(cfg),
+		NewStealerExposure(cfg),
 		NewDomainWatch(cfg),
 		NewGitHub(cfg),
 	}
