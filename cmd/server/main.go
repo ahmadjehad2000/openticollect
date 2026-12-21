@@ -109,6 +109,7 @@ func run(logs *logbuf.Buffer) error {
 			"BASIC_AUTH_PASS, or bind LISTEN_ADDR to 127.0.0.1.")
 	}
 	collectors.SetUserAgent(cfg.UserAgent)
+	collectors.SetIPv4Only(cfg.NetworkIPv4Only)
 
 	var sinks []notifier.Sink
 	if wh := notifier.NewWebhookSink(cfg.WebhookURL, cfg.WebhookSecret,

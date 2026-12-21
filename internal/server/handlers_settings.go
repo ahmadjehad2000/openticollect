@@ -77,6 +77,7 @@ var settingGroups = []struct {
 		{Env: "TOR_CONCURRENCY", Label: "Parallel Tor fetches", Kind: "text"},
 		{Env: "DARKWEB_RANSOMWARE_SEEDS", Label: "Crawl live ransomware leak sites", Kind: "bool", Default: "true"},
 		{Env: "HTTP_USER_AGENT", Label: "HTTP User-Agent override", Kind: "text"},
+		{Env: "NETWORK_IPV4_ONLY", Label: "Connect over IPv4 only (for networks whose IPv6 is broken: timeouts or \"unexpected EOF\")", Kind: "bool", Default: "false"},
 	}},
 	{"Brand & domain protection", []settingField{
 		{Env: "ENABLE_RANSOMWARE", Label: "Ransomware leak-site victim watch", Kind: "bool", Default: "true"},

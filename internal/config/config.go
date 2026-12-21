@@ -60,6 +60,10 @@ type Config struct {
 	// account and allowlisted IP) instead of the public archive page.
 	PastebinScrape bool
 
+	// NetworkIPv4Only makes collectors connect over IPv4 only, for networks
+	// whose IPv6 route is broken (connections time out or end in "EOF").
+	NetworkIPv4Only bool
+
 	// Dark-web crawler.
 	OnionSearchURLs        []string // extra onion search engines, "{q}" = query
 	DarkwebMaxPages        int      // page budget per run over Tor
@@ -170,6 +174,7 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 		TelegramDiscovery: str("TELEGRAM_DISCOVERY", "true") == "true",
 		TelegramProxy:     strings.TrimSpace(getenv("TELEGRAM_PROXY")),
 		PastebinScrape:    str("PASTEBIN_SCRAPE", "false") == "true",
+		NetworkIPv4Only:   str("NETWORK_IPV4_ONLY", "false") == "true",
 
 		OnionSearchURLs:        splitList(getenv("ONION_SEARCH_URLS")),
 		DarkwebRansomwareSeeds: str("DARKWEB_RANSOMWARE_SEEDS", "true") == "true",
