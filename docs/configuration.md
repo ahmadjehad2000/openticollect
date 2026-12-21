@@ -2,7 +2,7 @@
 
 Everything is set by environment variables, read from `.env` in the working
 directory. A variable already set in the process environment wins over the
-same one in `.env`. The commented template is [`.env.backup`](../.env.backup).
+same one in `.env`. The commented template is [`.env.example`](../.env.example), which is also in every release download.
 
 [Back to the README](../README.md)
 
