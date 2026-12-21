@@ -85,6 +85,12 @@ func (s *Scheduler) sourceHealth(ctx context.Context, name string, ok, paused bo
 			name, quietAfterFailures, errStr))
 		return
 	}
+	if setting := s.downProxyFor(name); setting != "" {
+		// The proxy this source goes through is down and was announced
+		// already: one cause, one message.
+		s.log.Debug("health: source failing while its proxy is down", "source", name, "proxy", setting)
+		return
+	}
 	fails, err := s.store.ConsecutiveFailures(name)
 	if err != nil || fails < downAfterFailures {
 		return
@@ -99,6 +105,36 @@ type watchedProxy struct {
 	addr    string // host:port
 	socks   bool   // check with a SOCKS5 greeting, not just a connection
 	affects string // what stops while it is down
+}
+
+// sources lists the collectors that go through the proxy.
+func (p watchedProxy) sources(telegramViaTor bool) []string {
+	if p.setting == "TOR_PROXY" {
+		if telegramViaTor {
+			return []string{"darkweb", "telegram"}
+		}
+		return []string{"darkweb"}
+	}
+	return []string{"telegram"}
+}
+
+// downProxyFor returns the setting of a proxy that source goes through and
+// that is down right now, or "".
+func (s *Scheduler) downProxyFor(source string) string {
+	s.proxies.mu.Lock()
+	defer s.proxies.mu.Unlock()
+	tgViaTor := strings.EqualFold(strings.TrimSpace(s.cfg.TelegramProxy), "tor")
+	for _, p := range s.watchedProxies() {
+		if _, down := s.proxies.down[p.setting]; !down {
+			continue
+		}
+		for _, src := range p.sources(tgViaTor) {
+			if src == source {
+				return p.setting
+			}
+		}
+	}
+	return ""
 }
 
 // watchedProxies lists the proxies in cfg worth watching.

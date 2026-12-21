@@ -163,3 +163,26 @@ func TestCheckProxyRejectsNonSOCKS(t *testing.T) {
 		t.Error("an HTTP server passed as a SOCKS5 proxy")
 	}
 }
+
+// While Tor is down, Telegram (which goes through it) failing is the same
+// problem: no second message.
+func TestNoSourceMessageWhileItsProxyIsDown(t *testing.T) {
+	st, err := store.Open(t.TempDir() + "/q.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	l, _ := net.Listen("tcp", "127.0.0.1:0")
+	addr := l.Addr().String()
+	l.Close()
+	fail := true
+	c := flakyCollector{&fail} // named "telegram"
+	s, sink := healthScheduler(t, st, &config.Config{TorProxy: "socks5://" + addr, TelegramProxy: "tor"}, c)
+	s.checkWatchedProxy(context.Background(), s.watchedProxies()[0])
+	for i := 0; i < 5; i++ {
+		s.runCollector(context.Background(), c)
+	}
+	if msgs := sink.texts(); len(msgs) != 1 || !strings.Contains(msgs[0], "Tor proxy") {
+		t.Fatalf("messages = %q; want only the Tor message", msgs)
+	}
+}

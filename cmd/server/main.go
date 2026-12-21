@@ -137,7 +137,10 @@ func run(ctx context.Context, logs *logbuf.Buffer) error {
 	// environment plus .env (config.Load has just read it). The Settings page
 	// compares against it, so it stores only real changes.
 	baseline := config.Environ()
-	server.ReconcileStoredSettings(st, baseline, slog.Default())
+	// Logged before the configured logger exists, but in the same format and
+	// to the same places (Logs page, service log file).
+	server.ReconcileStoredSettings(st, baseline,
+		slog.New(logs.Handler(slog.NewJSONHandler(logOut, nil))))
 
 	// Overlay settings persisted via the Settings page on top of the
 	// environment, then reload so the merged config is authoritative.
