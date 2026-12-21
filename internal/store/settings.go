@@ -30,3 +30,12 @@ func (s *Store) PutSetting(key, value string) error {
 	}
 	return nil
 }
+
+// DeleteSetting removes one override, so the variable falls back to .env, the
+// environment, or its default. A missing key is not an error.
+func (s *Store) DeleteSetting(key string) error {
+	if _, err := s.db.Exec(`DELETE FROM settings WHERE key = ?`, key); err != nil {
+		return fmt.Errorf("store: delete setting %q: %w", key, err)
+	}
+	return nil
+}

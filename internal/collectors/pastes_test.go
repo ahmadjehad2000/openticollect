@@ -7,6 +7,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"openticollect/internal/config"
 )
 
 // The archive markup below mirrors pastebin.com/archive as served in
@@ -133,5 +136,55 @@ func TestPastesScrapingAPI(t *testing.T) {
 	res, err := p.Run(t.Context(), testInput(client, kw("acme.com", "warn")))
 	if err != nil || res.ItemsFetched != 1 || len(res.Findings) != 1 {
 		t.Fatalf("err=%v items=%d findings=%d", err, res.ItemsFetched, len(res.Findings))
+	}
+}
+
+// A dead site (the reported Pastebin archive) is paused after 3 failed runs
+// instead of failing, and being logged, every minute; it is retried later.
+func TestPastesDeadSiteBacksOff(t *testing.T) {
+	var pastebinHits int
+	client := clientFor(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Header.Get("X-Host") + r.URL.Path {
+		case "pastebin.test/archive":
+			pastebinHits++
+			w.WriteHeader(http.StatusNotFound)
+		case "ideone.test/recent":
+			fmt.Fprint(w, `<div class="source-view"><div class="header"><a href="/abc123">x</a></div></div>`)
+		case "ideone.test/plain/abc123":
+			fmt.Fprint(w, "nothing here")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	clock := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	p := &Pastes{sites: testPasteSites(), maxPerSite: 10, seenMax: 100, now: func() time.Time { return clock }}
+	in := testInput(client, kw("acme.com", "warn"))
+	for i := 1; i <= 3; i++ {
+		res, err := p.Run(t.Context(), in)
+		if err != nil || !strings.Contains(res.Warning, "pastebin") {
+			t.Fatalf("run %d: err=%v warning=%q; want a pastebin warning", i, err, res.Warning)
+		}
+	}
+	res, err := p.Run(t.Context(), in)
+	if err != nil || res.Warning != "" || pastebinHits != 3 {
+		t.Fatalf("while paused: err=%v warning=%q pastebin fetches=%d; want a clean run and no fetch", err, res.Warning, pastebinHits)
+	}
+	clock = clock.Add(backoffBase + time.Second)
+	p.Run(t.Context(), in)
+	if pastebinHits != 4 {
+		t.Fatalf("not retried after the pause: %d fetches", pastebinHits)
+	}
+}
+
+func TestPastebinOnlyWithScrapingAPI(t *testing.T) {
+	for _, scrape := range []bool{false, true} {
+		p := NewPastes(&config.Config{PastebinScrape: scrape})
+		has := false
+		for _, s := range p.sites {
+			has = has || s.name == "pastebin"
+		}
+		if has != scrape {
+			t.Errorf("PASTEBIN_SCRAPE=%v: pastebin in sites = %v", scrape, has)
+		}
 	}
 }

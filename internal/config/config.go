@@ -45,10 +45,6 @@ type Config struct {
 	RSSFeeds         []string
 	TelegramChannels []string
 
-	// X (Twitter) is read via Nitter, the keyless open-source front-end.
-	XNitterInstances []string // Nitter base URLs, tried in order
-	XAccounts        []string // optional X handles whose timelines are scanned
-
 	TorProxy    string
 	OnionURLs   []string
 	EnableAhmia bool
@@ -63,6 +59,10 @@ type Config struct {
 	// PastebinScrape lists Pastebin pastes through its scraping API (PRO
 	// account and allowlisted IP) instead of the public archive page.
 	PastebinScrape bool
+
+	// NetworkIPv4Only makes collectors connect over IPv4 only, for networks
+	// whose IPv6 route is broken (connections time out or end in "EOF").
+	NetworkIPv4Only bool
 
 	// Dark-web crawler.
 	OnionSearchURLs        []string // extra onion search engines, "{q}" = query
@@ -166,8 +166,6 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 		SecretScanURLs:   splitList(getenv("SECRETSCAN_URLS")),
 		RSSFeeds:         splitList(str("RSS_FEEDS", defaultRSSFeeds)),
 		TelegramChannels: splitList(str("TELEGRAM_CHANNELS", defaultTelegramChannels)),
-		XNitterInstances: splitList(getenv("X_NITTER_INSTANCES")),
-		XAccounts:        splitList(getenv("X_ACCOUNTS")),
 
 		TorProxy:    getenv("TOR_PROXY"),
 		OnionURLs:   splitList(getenv("ONION_URLS")),
@@ -176,6 +174,7 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 		TelegramDiscovery: str("TELEGRAM_DISCOVERY", "true") == "true",
 		TelegramProxy:     strings.TrimSpace(getenv("TELEGRAM_PROXY")),
 		PastebinScrape:    str("PASTEBIN_SCRAPE", "false") == "true",
+		NetworkIPv4Only:   str("NETWORK_IPV4_ONLY", "false") == "true",
 
 		OnionSearchURLs:        splitList(getenv("ONION_SEARCH_URLS")),
 		DarkwebRansomwareSeeds: str("DARKWEB_RANSOMWARE_SEEDS", "true") == "true",

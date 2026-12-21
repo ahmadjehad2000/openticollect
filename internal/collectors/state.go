@@ -97,3 +97,9 @@ func setStateStrings(st State, key string, vals []string) {
 	b, _ := json.Marshal(vals)
 	_ = st.Set(key, string(b))
 }
+
+// stateString returns the value under key, or "" when absent.
+func stateString(st State, key string) string {
+	v, _ := st.Get(key)
+	return v
+}

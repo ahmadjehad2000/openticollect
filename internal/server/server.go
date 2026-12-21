@@ -40,6 +40,9 @@ type Server struct {
 	mux      http.Handler
 	restart  func() // triggers a graceful self-restart; nil disables it
 	limiter  *loginLimiter
+	// baseline is the configuration before Settings-page overrides: the
+	// process environment plus .env. See SetBaseline.
+	baseline map[string]string
 }
 
 // SetRestart installs the callback used to apply settings changes.
@@ -54,6 +57,9 @@ type pageData struct {
 	Auth        bool   // basic auth configured
 	NewCount    int    // findings awaiting triage, shown in the sidebar
 	Insecure    bool   // listening beyond loopback with no password
+	// ProxyDown has one line per proxy that collection depends on and that
+	// is not answering (Tor for Telegram and the dark web).
+	ProxyDown   []string
 	Pulse       pulseData
 	AutoRefresh bool // the page re-fetches its content every 30s while live
 	Data        any
@@ -83,7 +89,8 @@ func New(cfg *config.Config, st *store.Store, sched NextRunner,
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Server{cfg: cfg, store: st, sched: sched, cols: cols, log: log, logs: logs}
+	s := &Server{cfg: cfg, store: st, sched: sched, cols: cols, log: log, logs: logs,
+		baseline: config.Environ()}
 	if err := s.parseTemplates(); err != nil {
 		return nil, err
 	}
@@ -140,6 +147,9 @@ func (s *Server) render(w http.ResponseWriter, page string, d pageData) {
 	d.Auth = s.cfg.BasicAuthUser != "" && s.cfg.BasicAuthPass != ""
 	d.NewCount = s.newCount()
 	d.Insecure = s.cfg.ExposedWithoutAuth()
+	if pr, ok := s.sched.(interface{ ProxyProblems() []string }); ok {
+		d.ProxyDown = pr.ProxyProblems()
+	}
 	d.Pulse = s.pulse()
 	tmpl, ok := s.pages[page]
 	if !ok {

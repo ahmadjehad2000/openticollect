@@ -118,7 +118,7 @@ func ProxyClient(setting, torProxy string) (*http.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr := baseTransport.Clone()
 	tr.Proxy = http.ProxyURL(u)
 	tr.TLSHandshakeTimeout = 20 * time.Second
 	return &http.Client{

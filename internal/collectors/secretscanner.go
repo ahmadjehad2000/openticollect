@@ -90,15 +90,19 @@ func (s *SecretScanner) Run(ctx context.Context, in Input) (Result, error) {
 
 // scan runs every secret detector over one page's raw body.
 func (s *SecretScanner) scan(pageURL, body string, hits []matcher.Hit) []models.Finding {
-	var out []models.Finding
-	seen := map[string]bool{}
-
-	// Co-presence of a watchlist keyword ties the secret to a watched asset.
 	keyword := ""
 	if len(hits) > 0 {
 		keyword = hits[0].Keyword.Value
 	}
+	return scanSecrets("secretscanner", pageURL, body, keyword, s.maxPerSource)
+}
 
+// scanSecrets reports credentials and keys exposed in body, masked. With a
+// keyword (the page also names a watched term) a hit is critical; otherwise
+// warn. At most max findings are returned.
+func scanSecrets(source, pageURL, body, keyword string, max int) []models.Finding {
+	var out []models.Finding
+	seen := map[string]bool{}
 	for _, pat := range secretPatterns {
 		for _, match := range pat.re.FindAllString(body, -1) {
 			snippet := maskSecret(match)
@@ -112,10 +116,10 @@ func (s *SecretScanner) scan(pageURL, body string, hits []matcher.Hit) []models.
 			seen[dedup] = true
 
 			f := models.Finding{
-				Source:    "secretscanner",
+				Source:    source,
 				SourceURL: pageURL,
 				Status:    "new",
-				Hash:      models.HashFinding("secretscanner", pageURL, dedup),
+				Hash:      models.HashFinding(source, pageURL, dedup),
 			}
 			if keyword != "" {
 				f.MatchedKeyword = keyword
@@ -129,7 +133,7 @@ func (s *SecretScanner) scan(pageURL, body string, hits []matcher.Hit) []models.
 				f.Excerpt = fmt.Sprintf("Possible %s exposed (%s).", pat.name, snippet)
 			}
 			out = append(out, f)
-			if len(out) >= s.maxPerSource {
+			if len(out) >= max {
 				return out
 			}
 		}

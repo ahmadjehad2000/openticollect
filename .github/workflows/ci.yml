@@ -69,6 +69,47 @@ jobs:
           Stop-Process -Id $p.Id
           Write-Output "restart OK: pid $($p.Id) served before and after the save"
 
+      # The native Windows service: install, start, serve, survive a settings
+      # restart, stop and uninstall, through the real service manager.
+      - name: smoke - Windows service
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "otc-svc"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Set-Content -Path (Join-Path $dir ".env") -Value "LISTEN_ADDR=127.0.0.1:18081"
+          $exe = (Resolve-Path .\openticollect.exe).Path
+          & $exe service install -dir $dir
+          if ($LASTEXITCODE -ne 0) { throw "install failed" }
+          try {
+            & $exe service start
+            if ($LASTEXITCODE -ne 0) { throw "start failed" }
+            function Wait-Healthy {
+              for ($i = 0; $i -lt 60; $i++) {
+                try { if ((Invoke-WebRequest -UseBasicParsing http://127.0.0.1:18081/healthz).StatusCode -eq 200) { return } } catch {}
+                Start-Sleep -Milliseconds 500
+              }
+              Get-Content (Join-Path $dir "data\openticollect.log") -ErrorAction SilentlyContinue
+              throw "service did not become healthy"
+            }
+            Wait-Healthy
+            if ((& $exe service status) -ne "running") { throw "status is not running" }
+            Invoke-WebRequest -UseBasicParsing -Method Post http://127.0.0.1:18081/settings `
+              -Body @{ LOG_LEVEL = "debug" } | Out-Null
+            Start-Sleep -Seconds 2
+            Wait-Healthy
+            $log = Join-Path $dir "data\openticollect.log"
+            $starts = (Select-String -Path $log -Pattern '"starting openTIcollect"').Count
+            if ($starts -lt 2) { Get-Content $log; throw "expected 2 starts in the service log, saw $starts" }
+            if (-not (Test-Path (Join-Path $dir "data\openticollect.db"))) { throw "database not in the -dir folder" }
+            & $exe service stop
+            if ($LASTEXITCODE -ne 0) { throw "stop failed" }
+          } finally {
+            & $exe service uninstall
+          }
+          if ((& $exe service status) -ne "not installed") { throw "service still installed" }
+          Write-Output "service OK: installed, served from $dir, restarted on save, stopped, removed"
+
   docker:
     name: docker images
     runs-on: ubuntu-latest

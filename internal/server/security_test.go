@@ -107,9 +107,10 @@ func TestPartialSettingsSaveKeepsOtherFields(t *testing.T) {
 	if all, _ = e.store.AllSettings(); all["ENABLE_AHMIA"] != "false" {
 		t.Fatalf("unchecked bool saved as %q", all["ENABLE_AHMIA"])
 	}
+	// Checked is the default (on), so the override goes and the default applies.
 	e.do(t, "POST", "/settings", url.Values{"ENABLE_AHMIA": {"false", "true"}})
-	if all, _ = e.store.AllSettings(); all["ENABLE_AHMIA"] != "true" {
-		t.Fatalf("checked bool saved as %q", all["ENABLE_AHMIA"])
+	if all, _ = e.store.AllSettings(); all["ENABLE_AHMIA"] != "" {
+		t.Fatalf("checking a default-on bool stored %q; want no override", all["ENABLE_AHMIA"])
 	}
 }
 
@@ -151,6 +152,7 @@ func TestKeywordValidation(t *testing.T) {
 }
 
 func TestSecretClearAndAddressValidation(t *testing.T) {
+	t.Setenv("SMTP_PASS", "from-dot-env") // .env sets it, so Clear must hide it
 	e := newTestEnv(t, nil)
 	e.store.PutSetting("WEBHOOK_SECRET", "s3cret-value")
 	e.store.PutSetting("SMTP_PASS", "mail-pass")
@@ -181,5 +183,23 @@ func TestSecretClearAndAddressValidation(t *testing.T) {
 	e.do(t, "POST", "/settings", url.Values{"WEBHOOK_URL": {"https://hooks.example.com/otc"}, "SMTP_TO": {"soc@example.com, Ana <ana@example.com>"}})
 	if all, _ := e.store.AllSettings(); all["WEBHOOK_URL"] != "https://hooks.example.com/otc" || !strings.Contains(all["SMTP_TO"], "ana@example.com") {
 		t.Fatalf("valid values rejected: %v", all)
+	}
+}
+
+type proxyDownSched struct{ fakeSched }
+
+func (proxyDownSched) ProxyProblems() []string {
+	return []string{"The Tor proxy at 127.0.0.1:9050 is not answering, so Telegram and dark-web crawling is stopped."}
+}
+
+func TestProxyDownBanner(t *testing.T) {
+	e := newTestEnv(t, nil)
+	if _, body := e.do(t, "GET", "/", nil); strings.Contains(body, "Collection stopped") {
+		t.Fatal("banner shown with no proxy problem")
+	}
+	e.srv.sched = proxyDownSched{}
+	_, body := e.do(t, "GET", "/sources", nil)
+	if !strings.Contains(body, "Collection stopped.</strong> The Tor proxy at 127.0.0.1:9050 is not answering") {
+		t.Error("no banner while the Tor proxy is down")
 	}
 }

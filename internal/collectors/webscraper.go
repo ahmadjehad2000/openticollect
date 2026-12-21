@@ -12,6 +12,7 @@ import (
 	"github.com/temoto/robotstxt"
 	"openticollect/internal/config"
 	"openticollect/internal/matcher"
+	"openticollect/internal/models"
 	"openticollect/internal/version"
 )
 
@@ -55,7 +56,10 @@ type scrapeTask struct {
 }
 
 func (w *Webscraper) Run(ctx context.Context, in Input) (Result, error) {
-	m := matcher.New(in.Keywords)
+	known := knownDomains(in)
+	matchers := map[string]*matcher.Matcher{} // per host: keywords that may match there
+	namesakeHost := map[string]bool{}         // hosts that are a keyword's own site
+	ownPages, skippedKeywords := 0, map[string]bool{}
 	var res Result
 
 	visited := map[string]bool{}
@@ -100,8 +104,36 @@ func (w *Webscraper) Run(ctx context.Context, in Input) (Result, error) {
 		res.ItemsFetched++
 
 		links := sameHostLinks(doc, u)
+		// The secret scan reads the raw page: keys usually sit in inline
+		// scripts, which extractCorpus removes.
+		rawHTML, _ := doc.Html()
 		corpus := extractCorpus(doc)
-		res.Findings = append(res.Findings, scanText("webscraper", task.url, corpus, "", m)...)
+		host := u.Hostname()
+		if isKnownHost(host, known) {
+			// Your own site names your brand on every page, so a keyword
+			// match there says nothing. Check it for leaked secrets instead.
+			ownPages++
+			res.Findings = append(res.Findings, ownSiteSecrets(task.url, host, rawHTML)...)
+		} else {
+			m, ok := matchers[host]
+			if !ok {
+				var kws []models.Keyword
+				for _, k := range in.Keywords {
+					if namesake(host, k) {
+						skippedKeywords[k.Value+" on "+registrable(host)] = true
+						namesakeHost[host] = true
+						continue
+					}
+					kws = append(kws, k)
+				}
+				m = matcher.New(kws)
+				matchers[host] = m
+			}
+			res.Findings = append(res.Findings, scanText("webscraper", task.url, corpus, "", m)...)
+			if namesakeHost[host] {
+				res.Findings = append(res.Findings, ownSiteSecrets(task.url, host, rawHTML)...)
+			}
+		}
 
 		if task.depth < w.maxDepth {
 			added := 0
@@ -118,10 +150,28 @@ func (w *Webscraper) Run(ctx context.Context, in Input) (Result, error) {
 		}
 	}
 
+	if ownPages > 0 {
+		in.Logger.Info("webscraper: pages of your own domains were checked for exposed secrets only",
+			"pages", ownPages)
+	}
+	for k := range skippedKeywords {
+		in.Logger.Info("webscraper: keyword not matched on its own site", "keyword", k)
+	}
 	if attempted > 0 && succeeded == 0 {
 		return res, fmt.Errorf("webscraper: all %d fetches failed", attempted)
 	}
 	return res, nil
+}
+
+// ownSiteSecrets reports secrets exposed on a page of the user's own site. A
+// key or token published on your own site is critical whatever it names.
+func ownSiteSecrets(pageURL, host, body string) []models.Finding {
+	out := scanSecrets("webscraper", pageURL, body, "", 20)
+	for i := range out {
+		out[i].Severity = "critical"
+		out[i].Excerpt = strings.TrimSuffix(out[i].Excerpt, ".") + " on your own site " + host + "."
+	}
+	return out
 }
 
 // extractCorpus builds the searchable text of a page: title, meta description,
@@ -130,17 +180,20 @@ func (w *Webscraper) Run(ctx context.Context, in Input) (Result, error) {
 func extractCorpus(doc *goquery.Document) string {
 	doc.Find("script, style, noscript, template").Remove()
 
+	// Page text is mostly layout whitespace; collapsing it keeps excerpts
+	// readable (a raw window could be nothing but blank lines).
+	squash := func(s string) string { return strings.Join(strings.Fields(s), " ") }
 	var b strings.Builder
-	b.WriteString(strings.TrimSpace(doc.Find("title").Text()))
+	b.WriteString(squash(doc.Find("title").Text()))
 	b.WriteString("\n")
 	doc.Find(`meta[name="description"], meta[property="og:description"]`).Each(
 		func(_ int, s *goquery.Selection) {
 			if c, ok := s.Attr("content"); ok {
-				b.WriteString(c)
+				b.WriteString(squash(c))
 				b.WriteString("\n")
 			}
 		})
-	b.WriteString(strings.TrimSpace(doc.Find("body").Text()))
+	b.WriteString(squash(doc.Find("body").Text()))
 	b.WriteString("\n")
 	doc.Find("a[href]").Each(func(_ int, s *goquery.Selection) {
 		if h, ok := s.Attr("href"); ok {
@@ -150,7 +203,7 @@ func extractCorpus(doc *goquery.Document) string {
 	})
 	doc.Find("img[alt]").Each(func(_ int, s *goquery.Selection) {
 		if a, ok := s.Attr("alt"); ok {
-			b.WriteString(a)
+			b.WriteString(squash(a))
 			b.WriteString(" ")
 		}
 	})
@@ -181,6 +234,11 @@ func sameHostLinks(doc *goquery.Document, base *url.URL) []string {
 			return
 		}
 		if abs.Host != base.Host {
+			return
+		}
+		if strings.HasPrefix(abs.Path, "/cdn-cgi/") {
+			// Cloudflare's own endpoints (email obfuscation, challenges):
+			// never content, and they fail when fetched directly.
 			return
 		}
 		abs.Fragment = ""

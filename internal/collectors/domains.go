@@ -143,3 +143,39 @@ func ownedBy(host string, owned []watchedDomain) bool {
 	}
 	return false
 }
+
+// isKnownHost reports whether host sits under one of the user's domains.
+func isKnownHost(host string, known []watchedDomain) bool {
+	reg := registrable(host)
+	if reg == "" {
+		return false
+	}
+	for _, d := range known {
+		if d.Domain == reg {
+			return true
+		}
+	}
+	return false
+}
+
+// namesake reports whether host is the keyword's own site: zaintech.com (or
+// shop.zaintech.co.uk, zain-tech.com) for the keyword "zaintech", or a host
+// under the domain keyword itself. Every page of such a site names the
+// keyword, so a match there says nothing.
+func namesake(host string, k models.Keyword) bool {
+	if k.Kind != "literal" {
+		return false
+	}
+	reg := registrable(host)
+	if reg == "" {
+		return false
+	}
+	if kr := registrable(k.Value); kr != "" && strings.Contains(k.Value, ".") {
+		return kr == reg
+	}
+	squash := func(s string) string {
+		return strings.NewReplacer(" ", "", "-", "", "_", "", ".", "").Replace(strings.ToLower(strings.TrimSpace(s)))
+	}
+	suffix, _ := publicsuffix.PublicSuffix(reg)
+	return squash(strings.TrimSuffix(reg, "."+suffix)) == squash(k.Value)
+}

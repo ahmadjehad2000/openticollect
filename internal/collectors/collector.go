@@ -5,6 +5,7 @@ package collectors
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"sync/atomic"
@@ -99,11 +100,42 @@ func (t uaTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return t.rt.RoundTrip(r2)
 }
 
+// ipv4Only makes every collector connection use IPv4 (NETWORK_IPV4_ONLY).
+// Some networks hand out IPv6 addresses but drop or cut IPv6 traffic; then a
+// connection to a dual-stack site fails with a timeout or "unexpected EOF".
+// It is atomic for the same reason as userAgent.
+var ipv4Only atomic.Bool
+
+// SetIPv4Only turns IPv4-only connections on or off.
+func SetIPv4Only(on bool) { ipv4Only.Store(on) }
+
+var directDialer = &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+
+// dialNetwork picks the network to dial: "tcp4" in IPv4-only mode.
+func dialNetwork(network string) string {
+	if ipv4Only.Load() && (network == "tcp" || network == "tcp6") {
+		return "tcp4"
+	}
+	return network
+}
+
+func dialDirect(ctx context.Context, network, addr string) (net.Conn, error) {
+	return directDialer.DialContext(ctx, dialNetwork(network), addr)
+}
+
+// baseTransport is http.DefaultTransport with a dialer that honours
+// NETWORK_IPV4_ONLY. Clients share it, and so its connection pool.
+var baseTransport = func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.DialContext = dialDirect
+	return t
+}()
+
 // DefaultHTTPClient is the shared client: 30s timeout, custom User-Agent.
 func DefaultHTTPClient() *http.Client {
 	return &http.Client{
 		Timeout:   30 * time.Second,
-		Transport: uaTransport{rt: http.DefaultTransport},
+		Transport: uaTransport{rt: baseTransport},
 	}
 }
 
@@ -124,7 +156,6 @@ func All(cfg *config.Config) []Collector {
 		NewSecretScanner(cfg),
 		NewRSSFeeds(cfg),
 		NewTelegram(cfg),
-		NewX(cfg),
 		NewDarkweb(cfg),
 		NewRansomware(cfg),
 		NewCertWatch(cfg),

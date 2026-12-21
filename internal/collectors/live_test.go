@@ -102,3 +102,21 @@ func TestLiveDomainWatch(t *testing.T) {
 	snap, _ := in.State.Get("dns:" + protectedDomains(in)[0].Domain)
 	t.Logf("snapshot: %s", snap)
 }
+
+// TestLiveRansomwareIPv4 reads both ransomware trackers with
+// NETWORK_IPV4_ONLY on, as on networks whose IPv6 is broken.
+func TestLiveRansomwareIPv4(t *testing.T) {
+	SetIPv4Only(true)
+	t.Cleanup(func() { SetIPv4Only(false) })
+	r := NewRansomware(&config.Config{EnableRansomware: true})
+	start := time.Now()
+	res, err := r.Run(t.Context(), liveInput(t))
+	t.Logf("ransomware over IPv4: %s, err=%v, items=%d, warning=%q",
+		time.Since(start).Round(time.Second), err, res.ItemsFetched, res.Warning)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ItemsFetched == 0 {
+		t.Fatal("no victims read")
+	}
+}

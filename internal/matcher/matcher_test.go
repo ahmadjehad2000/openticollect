@@ -3,6 +3,7 @@ package matcher
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"openticollect/internal/models"
 )
@@ -112,5 +113,31 @@ func TestKeywordExclusions(t *testing.T) {
 		if got := len(m.Match(text)); got != want {
 			t.Errorf("%q: %d hits, want %d", text, got, want)
 		}
+	}
+}
+
+// A match deep in a page of layout whitespace still yields a readable
+// excerpt that contains the keyword (findings 18 and 19 showed blank).
+func TestExcerptSkipsLayoutWhitespace(t *testing.T) {
+	text := strings.Repeat("\n\t\t    \n", 900) + "Contact sales at zaintech today" + strings.Repeat("\n \n", 900)
+	m := New([]models.Keyword{{Value: "zaintech", Kind: "literal", Severity: "warn", Enabled: true}})
+	hits := m.Match(text)
+	if len(hits) != 1 {
+		t.Fatalf("hits = %d", len(hits))
+	}
+	ex := Excerpt(text, hits[0].Index, len("zaintech"))
+	if ex != "Contact sales at zaintech today" {
+		t.Errorf("excerpt = %q", ex)
+	}
+}
+
+func TestExcerptKeepsLinesAndRunes(t *testing.T) {
+	text := "user1:pass1\nuser2@acme.com:pass2\n\n\n\nüñí"
+	ex := Excerpt(text, strings.Index(text, "acme"), 4)
+	if !strings.Contains(ex, "user1:pass1\nuser2@acme.com:pass2\nüñí") {
+		t.Errorf("excerpt = %q", ex)
+	}
+	if !utf8.ValidString(Excerpt(strings.Repeat("ü", 3000)+"acme", 6000, 4)) {
+		t.Error("excerpt cut a character in half")
 	}
 }

@@ -42,6 +42,12 @@ hex HMAC-SHA256 of the request body, keyed with the secret.
 }
 ```
 
+Health messages use the same payload, with `source` set to `openticollect`
+and `matched_keyword` set to `source-health`. A source down for 3 runs, an
+auto-paused source and a Tor proxy that stopped answering each send one, and
+each sends one more when it recovers. See
+[Collectors → Health](collectors.md#health-sources-that-stop-working-are-flagged).
+
 To verify a delivery, compute the HMAC of the raw body and compare it in
 constant time:
 
@@ -61,7 +67,9 @@ Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` and
 Correlation runs with no setup. It raises an alert when:
 
 - a keyword appears in 2 or more sources within 24 hours
-- one keyword has a burst of activity
+- one keyword has a burst of activity: 5 or more findings within 24 hours.
+  Pages that the site crawlers read from one website count as one, so a
+  crawl of a site that names you on every page is not a burst
 - the same indicator (an IP, a hash, a domain) appears across sources
 
 Custom rules on the **Correlation** page set exact thresholds:

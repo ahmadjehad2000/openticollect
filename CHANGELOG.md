@@ -7,8 +7,14 @@ minor versions may include breaking changes, and they are listed first.
 ## [0.9.0] - 2026-12-21
 
 The first tagged release. It closes every gap in
-[`docs/gaps-report.md`](https://github.com/ahmadjehad2000/openticollect/blob/master/docs/gaps-report.md) except alerting (flood control,
-chat formats), which is planned separately.
+[`docs/gaps-report.md`](https://github.com/ahmadjehad2000/openticollect/blob/master/docs/gaps-report.md) except alerting extras (flood
+control, chat formats), which are planned separately. Webhook and email
+alerts work as before.
+
+This release was republished on 2026-12-21. The first build, from
+2026-12-20, was replaced after a first real deployment showed false
+positives, a dead paste source and settings that ignored `.env`. If you
+downloaded that build, download it again; its checksums differ.
 
 ### Breaking changes
 
@@ -29,6 +35,17 @@ chat formats), which is planned separately.
   Keywords page; they never matched anything.
 - **The optional Tor service is built from `docker/tor`** instead of the
   `dperson/torproxy` image. `TOR_PROXY=socks5://tor:9050` is unchanged.
+- **The X (Twitter) collector is removed.** It read X through public Nitter
+  instances, which have shut down. `X_NITTER_INSTANCES` and `X_ACCOUNTS` are
+  ignored, and the old X findings are kept.
+- **Pastebin is read only through its scraping API** (`PASTEBIN_SCRAPE`,
+  which needs PRO). The public archive lists only 42-day-old pastes whose raw
+  links answer 404. dpaste and ideone are read as before.
+- **The Settings page stores only what you change there.** Before, every
+  save stored every field, which then overrode `.env` for good. On first
+  start, stored values equal to `.env` or the default are removed, as are
+  stored empty values where `.env` sets one. A value you really set on the
+  page stays, marked *Set here, overrides .env*.
 
 ### Security
 
@@ -76,6 +93,20 @@ chat formats), which is planned separately.
 - `LOOKALIKE_WORKERS` (default 64) and `ENABLE_DOMAINWATCH`.
 - A **Clear** box for stored secrets on the Settings page.
 - `openticollect -version`.
+- **Windows service**: `openticollect service install [-depends tor]`,
+  plus `uninstall`, `start`, `stop` and `status`. It starts with Windows,
+  restarts if it stops, and logs to `data\openticollect.log`. See
+  [docs/windows.md](docs/windows.md), which also covers running Tor as a
+  service.
+- **Messages when collection breaks**, through the webhook and email:
+  - one when a source fails 3 runs in a row or is auto-paused, and one when
+    it works again
+  - the same when the Tor proxy stops answering; a *Collection stopped*
+    banner shows on every page meanwhile
+- `NETWORK_IPV4_ONLY` connects over IPv4 only, for networks whose IPv6 is
+  broken. It replaces switching IPv6 off in the operating system.
+- The Settings page shows where each value comes from (*.env*, *default*,
+  *Set here*) and has **Reset to .env**.
 - Release binaries for Linux, macOS and Windows (amd64 and arm64) with
   checksums, and a multi-arch image at `ghcr.io/ahmadjehad2000/openticollect`.
 
@@ -103,5 +134,22 @@ chat formats), which is planned separately.
 - Webhook URL and email addresses are validated before saving.
 - The Archive table fits at 1280px and narrower.
 - Regex errors quote the pattern as typed.
+- **Your own website is not reported as a mention of you.**
+  - `webscraper` no longer matches keywords on pages of your domains, nor a
+    keyword on its own site (`acme` on acme.com).
+  - Those pages are checked for exposed keys and tokens instead, including
+    inline scripts.
+  - Cloudflare `/cdn-cgi/` links are not followed.
+- **Excerpts are readable**: layout whitespace is removed, so a match deep in
+  a web page no longer shows as an empty excerpt.
+- **An activity burst needs more than one website**: pages that the site
+  crawlers read from one site count once.
+- **GitHub results are real leaks.** A result is kept only when the line
+  naming your domain, or the line next to it, has a credential word, a
+  search term or a secret. Expired-domain lists and blocklists are dropped.
+- **A dead paste site rests** after 3 failed runs: 10 minutes, doubling up
+  to 6 hours. A repeated collector error is logged once, not every run.
+- After a settings save, `.env` is read again, and removed settings stop
+  applying, without restarting the process.
 
 [0.9.0]: https://github.com/ahmadjehad2000/openticollect/releases/tag/v0.9.0

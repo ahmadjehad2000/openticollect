@@ -215,7 +215,21 @@ func (s *Server) handleBackupImport(w http.ResponseWriter, r *http.Request) {
 		if !ok || f.Secret {
 			continue // unknown keys and secrets are never imported
 		}
-		if cur, had := current[env]; had && cur == v {
+		cur, had := current[env]
+		if had && cur == v {
+			continue
+		}
+		if v == baseValue(f, s.baseline) {
+			// .env already gives this value: drop any override instead of
+			// storing a copy that would hide later .env edits.
+			if !had {
+				continue
+			}
+			if err := s.store.DeleteSetting(env); err != nil {
+				note("setting "+env, err)
+				continue
+			}
+			settingsChanged++
 			continue
 		}
 		if err := s.store.PutSetting(env, v); err != nil {

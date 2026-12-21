@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,19 +26,26 @@ type pasteSite struct {
 	pageURL func(key string) string
 }
 
+// pastebinSite is Pastebin. Its public archive page (listURL) has served
+// only pastes 42 days old, whose raw links answer 404, since December 2026,
+// so Pastebin is read only through its scraping API (PASTEBIN_SCRAPE), which
+// needs a PRO account and an allowlisted IP.
+func pastebinSite() pasteSite {
+	return pasteSite{
+		name:    "pastebin",
+		listURL: "https://pastebin.com/archive",
+		links:   "table.maintable td:first-child a[href]",
+		keyRe:   regexp.MustCompile(`^/([A-Za-z0-9]{8})$`),
+		rawURL:  func(k string) string { return "https://pastebin.com/raw/" + k },
+		pageURL: func(k string) string { return "https://pastebin.com/" + k },
+	}
+}
+
 // defaultPasteSites are the paste services whose recent-paste lists are public
 // and whose raw text is free to fetch (checked December 2026). rentry,
 // pastes.io (raw is paid) and the rest have no usable public list.
 func defaultPasteSites() []pasteSite {
 	return []pasteSite{
-		{
-			name:    "pastebin",
-			listURL: "https://pastebin.com/archive",
-			links:   "table.maintable td:first-child a[href]",
-			keyRe:   regexp.MustCompile(`^/([A-Za-z0-9]{8})$`),
-			rawURL:  func(k string) string { return "https://pastebin.com/raw/" + k },
-			pageURL: func(k string) string { return "https://pastebin.com/" + k },
-		},
 		{
 			name:    "dpaste",
 			listURL: "https://dpaste.com/public/",
@@ -69,6 +77,8 @@ type Pastes struct {
 	// scrapeURL is Pastebin's scraping API (PRO account, allowlisted IP);
 	// when set it replaces the Pastebin archive page.
 	scrapeURL string
+
+	now func() time.Time // the clock, for site backoff; time.Now when nil
 }
 
 func NewPastes(cfg *config.Config) *Pastes {
@@ -80,8 +90,25 @@ func NewPastes(cfg *config.Config) *Pastes {
 	}
 	if cfg.PastebinScrape {
 		p.scrapeURL = "https://scrape.pastebin.com"
+		p.sites = append([]pasteSite{pastebinSite()}, p.sites...)
 	}
 	return p
+}
+
+// A paste site that fails backoffAfter runs in a row is skipped for a while,
+// doubling from backoffBase up to backoffMax, so a dead site is not fetched
+// and logged every minute.
+const (
+	backoffAfter = 3
+	backoffBase  = 10 * time.Minute
+	backoffMax   = 6 * time.Hour
+)
+
+func (p *Pastes) clock() time.Time {
+	if p.now != nil {
+		return p.now()
+	}
+	return time.Now()
 }
 
 func (p *Pastes) Name() string                           { return "pastes" }
@@ -97,10 +124,16 @@ type siteResult struct {
 func (p *Pastes) Run(ctx context.Context, in Input) (Result, error) {
 	m := matcher.New(in.Keywords)
 	st := stateOf(in)
+	now := p.clock()
 
 	results := make([]siteResult, len(p.sites))
+	skipped := make([]bool, len(p.sites))
 	var wg sync.WaitGroup
 	for i, site := range p.sites {
+		if until, _ := strconv.ParseInt(stateString(st, "skip-until:"+site.name), 10, 64); now.Unix() < until {
+			skipped[i] = true // backing off after repeated failures
+			continue
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -111,17 +144,50 @@ func (p *Pastes) Run(ctx context.Context, in Input) (Result, error) {
 	wg.Wait()
 
 	var res Result
-	var failed []string
+	var failed, resting []string
+	ran := 0
 	for i, r := range results {
+		site := p.sites[i].name
+		if skipped[i] {
+			resting = append(resting, site)
+			continue
+		}
+		ran++
 		res.ItemsFetched += r.res.ItemsFetched
 		res.Findings = append(res.Findings, r.res.Findings...)
-		if r.err != nil {
-			in.Logger.Warn("pastes: site failed", "site", p.sites[i].name, "err", r.err)
-			failed = append(failed, fmt.Sprintf("%s: %v", p.sites[i].name, r.err))
+		fails, _ := strconv.Atoi(stateString(st, "fail:"+site))
+		if r.err == nil {
+			if fails > 0 {
+				in.Logger.Info("pastes: site working again", "site", site, "failed_runs", fails)
+				st.Delete("fail:" + site)
+				st.Delete("skip-until:" + site)
+			}
+			continue
+		}
+		fails++
+		st.Set("fail:"+site, strconv.Itoa(fails))
+		failed = append(failed, fmt.Sprintf("%s: %v", site, r.err))
+		switch {
+		case fails >= backoffAfter:
+			wait := backoffBase << min(fails-backoffAfter, 10)
+			if wait > backoffMax {
+				wait = backoffMax
+			}
+			st.Set("skip-until:"+site, strconv.FormatInt(now.Add(wait).Unix(), 10))
+			in.Logger.Warn("pastes: site keeps failing; pausing it", "site", site,
+				"failed_runs", fails, "retry_in", wait.String(), "err", r.err)
+		case fails == 1:
+			in.Logger.Warn("pastes: site failed", "site", site, "err", r.err)
+		default:
+			in.Logger.Debug("pastes: site failed again", "site", site, "failed_runs", fails, "err", r.err)
 		}
 	}
-	if len(failed) == len(p.sites) {
+	if ran > 0 && len(failed) == ran {
 		return res, fmt.Errorf("pastes: every site failed: %s", strings.Join(failed, "; "))
+	}
+	if ran == 0 {
+		// Every site is resting after repeated failures: nothing is read.
+		return res, fmt.Errorf("pastes: every site is paused after repeated failures (%s)", strings.Join(resting, ", "))
 	}
 	res.Warning = strings.Join(failed, "; ")
 	return res, nil

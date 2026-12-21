@@ -55,7 +55,7 @@ docker run -d --name openticollect \
 3. Add your brand and product names, such as `Acme` or `AcmePay`. Every
    source matches them as whole words.
 
-Findings appear as the collectors run. 15 of the 21 sources work with no
+Findings appear as the collectors run. 14 of the 20 sources work with no
 key. For release binaries, Compose with Tor, or a build from source, see
 [Install](#install).
 
@@ -90,11 +90,13 @@ the dots yourself.
   `acmecorp`.
 - **No silent failures.** When a source breaks, it says so. A source that
   fails, returns stale data, or goes quiet is marked *Failing*, *Degraded*
-  or *Auto-paused* on the Dashboard, with the reason.
+  or *Auto-paused* on the Dashboard, with the reason. A source down for 3
+  runs, or a Tor proxy that stops answering, also sends one message to your
+  webhook or email, and one more when it recovers.
 - **Explainable scores.** Severity follows the evidence. A parked typosquat
   is `info`, and one whose page names you is `critical`. Every 0–100 risk
   score traces back to the signals behind it.
-- **Small enough to audit.** About 12,000 lines of plain Go and seven direct
+- **Small enough to audit.** About 13,500 lines of plain Go and eight direct
   dependencies. No ML, no LLM, no ORM, no web framework, and no front-end
   build. It needs no database server: SQLite is compiled in.
 
@@ -188,7 +190,7 @@ flowchart LR
     TG -. forwarded-from channels .-> TG
 ```
 
-1. **Collect.** 21 collectors run on their own schedules, with jitter,
+1. **Collect.** 20 collectors run on their own schedules, with jitter,
    backoff, and a time budget each. See [Collectors](docs/collectors.md).
 2. **Match.** Text is normalized, then matched against your keywords. A
    keyword can carry exclusions (`acme` unless the text says `acme brick`)
@@ -221,7 +223,9 @@ tar xzf openticollect_*_linux_amd64.tar.gz && cd openticollect_*_linux_amd64 && 
 ```
 
 On Windows, unzip the archive and run `openticollect.exe`. The database is
-created at `data/openticollect.db`; set `DATABASE_PATH` to move it.
+created at `data/openticollect.db`; set `DATABASE_PATH` to move it. To keep
+it running across sign-outs and reboots, with Tor alongside, install both as
+Windows services: [Running on Windows](docs/windows.md).
 
 **Docker.** The image is published for amd64 and arm64, and the container
 runs as uid 10001. The one-line command is in
@@ -259,8 +263,10 @@ make run
 ## Configuration
 
 Settings are environment variables, read from `.env`. Most can also be
-changed live on the **Settings** page. The template is
-[`.env.backup`](.env.backup). The ones you are most likely to set:
+changed live on the **Settings** page, which stores only what you change
+there and shows, for each value, whether it comes from `.env`, the page,
+or the default. The template is [`.env.backup`](.env.backup). The ones
+you are most likely to set:
 
 | Variable | Purpose |
 |---|---|
@@ -272,6 +278,7 @@ changed live on the **Settings** page. The template is
 | `SMTP_*` | email alerts |
 | `API_KEY` | read API and STIX export |
 | `RETENTION_DAYS` | days to keep closed findings (default 180) |
+| `NETWORK_IPV4_ONLY` | connect over IPv4 only, for networks whose IPv6 is broken |
 
 All variables, with their defaults: [Configuration](docs/configuration.md).
 
@@ -298,10 +305,11 @@ the console safely.
 
 | Page | Covers |
 |---|---|
-| [Collectors](docs/collectors.md) | all 21 sources and their keys, source health, how the Telegram and dark-web crawlers work, known limits |
+| [Collectors](docs/collectors.md) | all 20 sources and their keys, source health, how the Telegram and dark-web crawlers work, known limits |
 | [Domain protection](docs/domain-protection.md) | every domain signal and its severity, the typosquat engine, DNS monitoring of your domains |
 | [Integrations](docs/integrations.md) | the read API and STIX, webhook payload and signature, email, correlation rules, export, backup, retention |
 | [Configuration](docs/configuration.md) | every environment variable with its default, and security |
+| [Running on Windows](docs/windows.md) | Tor and openTIcollect as Windows services, IPv6 trouble |
 | [Changelog](CHANGELOG.md) | what changed in each release |
 
 ## Development
@@ -330,7 +338,8 @@ go test -tags live -run Live -v ./internal/collectors/
 CI runs:
 
 - the tests on Linux, with the race detector, and on Windows
-- a Windows save-and-restart smoke test
+- Windows smoke tests: a settings save restarts in place, and the Windows
+  service installs, serves, restarts, stops and uninstalls
 - a build and health check of the Docker images
 
 Pushing a tag such as `v0.9.0` publishes a release: six binaries with
@@ -339,7 +348,7 @@ Pushing a tag such as `v0.9.0` publishes a release: six binaries with
 ```
 cmd/server/      entry point, wiring, graceful shutdown
 internal/
-  collectors/    the 21 collectors and their saved crawl state
+  collectors/    the 20 collectors and their saved crawl state
   matcher/       normalized, whole-word keyword matching
   ioc/           indicator and leaked-credential extraction
   risk/          deterministic 0-100 risk scoring

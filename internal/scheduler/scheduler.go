@@ -48,6 +48,8 @@ type Scheduler struct {
 	mu      sync.Mutex
 	nextRun map[string]time.Time
 	running map[string]time.Time // collectors mid-run, by start time
+
+	proxies proxyStatus // proxies found down by proxyLoop
 }
 
 func New(cfg *config.Config, st *store.Store, n *notifier.Notifier,
@@ -86,6 +88,11 @@ func (s *Scheduler) Run(ctx context.Context) {
 	go func() {
 		defer wg.Done()
 		s.maintenanceLoop(ctx)
+	}()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		s.proxyLoop(ctx)
 	}()
 	wg.Wait()
 }
@@ -263,25 +270,40 @@ func (s *Scheduler) runCollector(ctx context.Context, c collectors.Collector) er
 	errStr := ""
 	if runErr != nil {
 		errStr = runErr.Error()
-		s.log.Warn("scheduler: collector run failed", "collector", c.Name(), "err", runErr)
 	} else if res.Warning != "" {
 		errStr = res.Warning
-		s.log.Warn("scheduler: collector run degraded", "collector", c.Name(), "warning", res.Warning)
+	}
+	if errStr != "" {
+		// Log a problem when it starts or changes; the same error every run
+		// (a source that fails each minute) goes to debug, and the Sources
+		// page still shows it.
+		level := slog.LevelWarn
+		if prev, perr := s.store.LatestRun(c.Name()); perr == nil && prev != nil && prev.Error == errStr {
+			level = slog.LevelDebug
+		}
+		if runErr != nil {
+			s.log.Log(ctx, level, "scheduler: collector run failed", "collector", c.Name(), "err", runErr)
+		} else {
+			s.log.Log(ctx, level, "scheduler: collector run degraded", "collector", c.Name(), "warning", res.Warning)
+		}
 	}
 	if recErr := s.store.RecordRun(c.Name(), started, finished, runErr == nil,
 		res.ItemsFetched, len(inserted), errStr); recErr != nil {
 		s.log.Error("scheduler: record run failed", "collector", c.Name(), "err", recErr)
 	}
 
+	paused := false
 	if runErr != nil {
 		if fails, ferr := s.store.ConsecutiveFailures(c.Name()); ferr == nil && fails >= quietAfterFailures {
 			reason := fmt.Sprintf("auto-paused after %d failed runs in a row; last error: %s", fails, errStr)
 			if err := s.store.PauseSource(c.Name(), reason); err == nil {
+				paused = true
 				s.log.Warn("scheduler: source auto-paused after persistent failures",
 					"collector", c.Name(), "consecutive_failures", fails)
 			}
 		}
 	}
+	s.sourceHealth(ctx, c.Name(), runErr == nil, paused, errStr)
 
 	if len(inserted) > 0 {
 		for _, err := range enrichFindings(s.store, inserted) {

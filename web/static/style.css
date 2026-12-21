@@ -569,8 +569,7 @@ pre.raw-json { margin: 10px 0 0; padding: 12px; border: 1px solid var(--line); b
 .setting-row input[type="text"], .setting-row input[type="password"], .setting-row select { width: 100%; }
 .setting-label { font-size: var(--t-sm); color: var(--ink); }
 .setting-env { font-size: 11px; color: var(--ink-faint); }
-.setting-switch { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; cursor: pointer; }
-.setting-switch .setting-env { flex-basis: 100%; order: 3; }
+.setting-switch { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 .secret-field { display: flex; align-items: center; gap: 8px; }
 .secret-field input[type="password"] { flex: 1; }
 .clear-secret { display: inline-flex; align-items: center; gap: 5px; font-size: var(--t-xs); color: var(--ink-dim); white-space: nowrap; }
@@ -649,3 +648,10 @@ pre.raw-json { margin: 10px 0 0; padding: 12px; border: 1px solid var(--line); b
 .attention a { color: var(--ink); text-decoration: none; display: flex; gap: 8px; align-items: baseline; }
 .attention-kind { font-size: var(--t-xs); color: var(--ink-dim); text-transform: uppercase; letter-spacing: 0.04em; }
 .attention-detail { display: block; margin-top: 4px; font-size: var(--t-xs); color: var(--ink-dim); overflow-wrap: anywhere; }
+
+/* Where a setting comes from: .env, this page, or the default. */
+.setting-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.setting-switch .setting-meta { flex-basis: 100%; order: 3; }
+.origin { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--ink-dim); }
+.origin-default { color: var(--ink-faint); border-style: dashed; }
+.origin-here { color: var(--warn); border-color: var(--warn); }
