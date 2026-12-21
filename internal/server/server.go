@@ -105,7 +105,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) parseTemplates() error {
 	funcs := s.funcMap()
 	pages := map[string]*template.Template{}
-	for _, name := range []string{"dashboard", "findings", "sources", "keywords", "correlation", "settings", "logs", "analytics"} {
+	for _, name := range []string{"dashboard", "findings", "sources", "keywords", "correlation", "settings", "logs", "analytics", "coverage"} {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(web.Templates,
 			"templates/layout.html", "templates/partials/*.html", "templates/"+name+".html")
 		if err != nil {
@@ -199,6 +199,7 @@ func (s *Server) routes() {
 	mux.HandleFunc("POST /findings/{id}/notes", s.handleFindingNote)
 	mux.HandleFunc("POST /findings/{id}/suppress-similar", s.handleSuppressSimilar)
 	mux.HandleFunc("POST /suppress-rules/{id}/delete", s.handleSuppressRuleDelete)
+	mux.HandleFunc("GET /coverage", s.handleCoverage)
 	mux.HandleFunc("GET /sources", s.handleSources)
 	mux.HandleFunc("POST /sources/{name}/toggle", s.handleSourceToggle)
 	mux.HandleFunc("POST /sources/{name}/test", s.handleSourceTest)

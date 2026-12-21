@@ -120,3 +120,55 @@ func TestLiveRansomwareIPv4(t *testing.T) {
 		t.Fatal("no victims read")
 	}
 }
+
+// TestLiveStealerExposure uses contoso.com: paypal.com is too large for the
+// free search and must come back as a warning, not a failure.
+func TestLiveStealerExposure(t *testing.T) {
+	in := liveInput(t)
+	in.Keywords = []models.Keyword{kw("contoso.com", "warn"), kw("paypal.com", "warn")}
+	res, err := NewStealerExposure(&config.Config{}).Run(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("items=%d warning=%q", res.ItemsFetched, res.Warning)
+	for _, f := range res.Findings {
+		t.Logf("[%s] %s", f.Severity, f.Excerpt)
+	}
+	if len(res.Findings) != 1 || !strings.Contains(res.Warning, "paypal.com") {
+		t.Fatalf("want one contoso.com finding and a paypal.com warning")
+	}
+}
+
+func TestLivePhishFeeds(t *testing.T) {
+	in := liveInput(t)
+	p := NewPhishFeeds(&config.Config{DNSResolver: "doh"})
+	res, err := p.Run(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("items=%d findings=%d warning=%q", res.ItemsFetched, len(res.Findings), res.Warning)
+	for i, f := range res.Findings {
+		if i == 15 {
+			break
+		}
+		t.Logf("[%s] %s", f.Severity, f.Excerpt)
+	}
+	if res.ItemsFetched < 10000 {
+		t.Fatalf("the feeds and the day's new domains should give tens of thousands of entries, got %d", res.ItemsFetched)
+	}
+}
+
+func TestLiveURLScan(t *testing.T) {
+	in := liveInput(t)
+	res, err := NewURLScan(&config.Config{}).Run(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("items=%d findings=%d warning=%q", res.ItemsFetched, len(res.Findings), res.Warning)
+	for i, f := range res.Findings {
+		if i == 15 {
+			break
+		}
+		t.Logf("[%s] %s %s", f.Severity, f.SourceURL, f.Excerpt)
+	}
+}

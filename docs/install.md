@@ -95,7 +95,7 @@ make run
 3. Set `WEBHOOK_URL` or the `SMTP_*` settings. Without them nothing reaches
    you: neither findings nor the messages sent when a source or Tor stops.
 4. Add free API keys for more feeds: OTX, AbuseIPDB, Pulsedive and IntelX.
-   14 of the 20 sources need no key.
+   17 of the 23 sources need no key.
 
 ## Upgrading
 

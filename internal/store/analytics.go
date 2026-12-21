@@ -63,3 +63,29 @@ func scanCounts(rows interface {
 	}
 	return out, rows.Err()
 }
+
+// FindingCountsByKeywordSource counts findings created in the last `days`
+// days per (matched keyword, source), for the coverage map.
+func (s *Store) FindingCountsByKeywordSource(days int) (map[[2]string]int, error) {
+	if days <= 0 || days > 365 {
+		days = 30
+	}
+	rows, err := s.db.Query(
+		`SELECT matched_keyword, source, count(*) FROM findings
+		 WHERE created_at >= datetime('now', ?)
+		 GROUP BY matched_keyword, source`, fmt.Sprintf("-%d days", days))
+	if err != nil {
+		return nil, fmt.Errorf("store: findings by keyword and source: %w", err)
+	}
+	defer rows.Close()
+	out := map[[2]string]int{}
+	for rows.Next() {
+		var kw, src string
+		var n int
+		if err := rows.Scan(&kw, &src, &n); err != nil {
+			return nil, fmt.Errorf("store: findings by keyword and source: %w", err)
+		}
+		out[[2]string{kw, src}] = n
+	}
+	return out, rows.Err()
+}

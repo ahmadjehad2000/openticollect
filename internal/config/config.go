@@ -39,6 +39,7 @@ type Config struct {
 	PulsediveKey string
 	IntelXKey    string
 	NVDAPIKey    string
+	URLScanKey   string
 
 	WebscraperURLs   []string
 	SecretScanURLs   []string
@@ -161,6 +162,7 @@ func loadFrom(getenv func(string) string) (*Config, error) {
 		PulsediveKey: getenv("PULSEDIVE_API_KEY"),
 		IntelXKey:    getenv("INTELX_API_KEY"),
 		NVDAPIKey:    getenv("NVD_API_KEY"),
+		URLScanKey:   getenv("URLSCAN_API_KEY"),
 
 		WebscraperURLs:   splitList(getenv("WEBSCRAPER_URLS")),
 		SecretScanURLs:   splitList(getenv("SECRETSCAN_URLS")),

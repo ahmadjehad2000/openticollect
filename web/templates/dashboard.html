@@ -20,6 +20,13 @@
 {{end}}
 </ul>
 {{end}}
+{{with .Coverage}}{{if .Rows}}
+<div class="section-head"><h2>Coverage</h2><a class="link" href="/coverage">Map</a></div>
+<a class="cov-tile card" href="/coverage#gaps">
+<span class="stat-value">{{.Covered}}<span class="stat-of">/{{.Cells}}</span></span>
+<span class="stat-label">watch areas covered{{if .Blind}} · <span class="cov cov-blind">{{.Blind}} blind</span>{{end}}{{if .Degraded}} · <span class="cov cov-degraded">{{.Degraded}} degraded</span>{{end}}</span>
+</a>
+{{end}}{{end}}
 <div class="section-head"><h2>Collection health</h2><a class="link" href="/sources">Sources</a></div>
 <ul class="health">
 {{range .Activity}}

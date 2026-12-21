@@ -1,7 +1,7 @@
 # Collectors
 
-openTIcollect runs 20 collectors, each on its own schedule with jitter,
-exponential backoff, and a time budget. **14 of them need no key.** A
+openTIcollect runs 23 collectors, each on its own schedule with jitter,
+exponential backoff, and a time budget. **17 of them need no key.** A
 collector that is missing its configuration shows as *misconfigured* on the
 **Sources** page and never blocks the others.
 
@@ -18,6 +18,7 @@ collector that is missing its configuration shows as *misconfigured* on the
 | `ransomware` | Victim posts on ransomware leak sites (ransomware.live, RansomLook), plus a search of older posts | none |
 | `pastes` | New public pastes on dpaste and ideone, and Pastebin through its scraping API. Each paste is read once | none (Pastebin needs `PASTEBIN_SCRAPE`) |
 | `github` | Public code naming your domains next to passwords, secrets, or tokens: on the same or the next line. Domain lists and blocklists are ignored | `GITHUB_TOKEN` |
+| `stealerexposure` | Infostealer logs. Daily, for each of your domains: how many infected machines hold logins for it, split into your staff, your customers and third parties (Hudson Rock's free OSINT API). Alerts on first sight and whenever a count rises, with the exposed login URLs and stealer families | none |
 | `hibp` | HIBP breach catalog and Pwned Passwords | none |
 | `intelx` | Intelligence X free-tier search | `INTELX_API_KEY` |
 
@@ -28,8 +29,38 @@ collector that is missing its configuration shows as *misconfigured* on the
 | `certwatch` | Certificate Transparency. New TLS certificates naming your brand outside your domains (crt.sh), and new hostnames under your own domains (Cert Spotter) | none |
 | `lookalike` | Typosquat and lookalike domains: checked in DNS, for mail servers, and on the web; dated through RDAP | none |
 | `domainwatch` | Your own domains: DNS changes, dangling CNAMEs (subdomain takeover), expiry, SPF and DMARC | none |
+| `phishfeeds` | Live phishing infrastructure: OpenPhish, Phishing.Database, Phishing Army, and every domain registered the day before (WhoisDS), matched against your brand words, your domains and typos of them | none |
+| `urlscan` | urlscan.io scans of pages on domains under 30 days old whose title names your brand, or that load files from your site | none (optional `URLSCAN_API_KEY`) |
 
-These three are covered in depth in [Domain protection](domain-protection.md).
+The first three are covered in depth in [Domain protection](domain-protection.md).
+
+How `phishfeeds` and `urlscan` decide:
+
+- **Matching.** An entry matches when one of these holds:
+  - the host carries your brand as a word (`acme-login.top`, `acme-verify.vercel.app`)
+  - the address contains your domain (`acme.com.secure-login.xyz`, `evil.example/acme.com/`)
+  - it is a typo of your domain under any suffix (`acrne.top`)
+
+  A brand word inside a longer word (`acmesecure`) counts only for words of
+  five letters or more. Your own domains, defensive registrations and a
+  brand's own site never match.
+- **Severity.**
+  - critical:
+    - a phishing feed lists a host that carries your brand as a word, your domain, or a typo of it
+    - a scanned page both names your brand in its title and imitates or hotlinks you
+    - a new domain's page names your brand
+  - warn:
+    - a feed entry has your brand only inside a longer word
+    - a page names your brand in its title, with nothing else against it
+    - a new domain has mail servers or serves a web page
+  - info: a new domain that matches but does not resolve
+- **Safe links.** A finding never links to the phishing page. It links to
+  urlscan.io's page for the host or scan, and addresses in excerpts are
+  defanged (`hxxps://acme-login[.]top`).
+- **Noise for very large brands.** For a brand the size of PayPal, urlscan
+  also finds pages that are brand abuse rather than phishing: fee
+  calculators, sandbox demos, account resellers. They come in as warn or
+  critical and are quick to suppress by host.
 
 ### Your own watch targets
 
@@ -146,6 +177,20 @@ How the crawl runs:
   snippet, or address contains your keyword. Every result is still crawled,
   and the page itself is matched.
 
+## What leaves your machine
+
+Most collectors download whole lists or public pages, which tells no one what
+you watch. Three send your names to a third party:
+
+| Collector | Sends | To |
+|---|---|---|
+| `stealerexposure` | each of your domains, once a day | Hudson Rock |
+| `urlscan` | your brand words and domains, every 6 hours | urlscan.io (searches are not public) |
+| `github` | each of your domains | GitHub code search |
+
+The names are public, but the queries show someone monitors them. If that
+matters, turn these collectors off on **Sources**.
+
 ## Known limits
 
 - **Telegram** covers public channels only. Private groups would need a
@@ -167,6 +212,16 @@ How the crawl runs:
 - **X (Twitter) is not covered.** Reading X needs an account or a Nitter
   instance, and the public Nitter instances have shut down, so the X
   collector was removed in 0.9.0.
+- **Stealer logs** come as counts and URLs from Hudson Rock's free API, not
+  the logs themselves. Very large domains (paypal.com) are refused by the
+  free search; they show as a warning and are retried after a week.
+- **Newly registered domains** come from WhoisDS's free daily sample, about
+  70,000 domains a day. It is a large share of new .com and generic
+  registrations but not all of them. Country-code domains are thinly
+  covered.
+- **urlscan** sees only pages someone submitted for scanning. The keyless
+  search allows 30 queries a minute; after a 429 the collector waits an
+  hour.
 - **The dark web** changes constantly. Leak sites move and go down, and some
   pages need JavaScript or a CAPTCHA. The crawler reads what is reachable as
   plain HTML.

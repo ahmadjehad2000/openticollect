@@ -33,9 +33,11 @@ The hits that matter go to your webhook or inbox.
 
 | Threat | What it looks like |
 |---|---|
+| **Infected employees and customers** | A rise in machines whose stealer logs hold logins for your domain, with the exposed login pages (VPN, SSO, SharePoint) and the malware family |
 | **Stolen credentials** | Stealer logs, combo lists and dumps that name your domain, on Telegram, the dark web and paste sites |
 | **Ransomware listings** | You, or a supplier that names you, posted on a leak site |
 | **Phishing being prepared** | A new certificate for `acme-login.com`, a typosquat with mail servers, a page that names you |
+| **Phishing that is live** | Your brand in a phishing feed or in yesterday's 70,000 new domains, or a days-old page titled "Acme sign in" that loads your logo |
 | **Hijack of your own domains** | Dangling CNAMEs, changed name or mail servers, weak SPF or DMARC, expiry |
 | **Secrets in public code** | Keys and passwords next to your domain on GitHub |
 | **Access for sale** | Insider recruitment and access offers on forums and channels |
@@ -68,7 +70,8 @@ Then open http://localhost:8080:
 2. Add brand and product names (`Acme`, `AcmePay`).
 3. Set `WEBHOOK_URL` or `SMTP_*`, so findings and outage messages reach you.
 
-14 of the 20 sources need no key.
+17 of the 23 sources need no key. **Coverage** shows, for each domain and
+brand, which threats are being watched and where you are blind.
 
 ## Why it's different
 
@@ -77,13 +80,15 @@ Then open http://localhost:8080:
   coverage grows run by run.
 - **It is hard to dodge.** Look-alike letters, accents and defanged text
   such as `acme[.]com` still match. Plain `acme` never matches `acmecorp`.
-- **It says when it is blind.** A source that fails or goes quiet is flagged
-  on the Dashboard. A source down for 3 runs, or a Tor proxy that stops,
-  sends you one message, and one more when it is back.
+- **It says when it is blind.** The Coverage map shows every domain and
+  brand against five threat types. Each cell is covered, degraded or blind,
+  and every gap says in one sentence what to switch on. A source down for 3
+  runs, or a Tor proxy that stops, sends you one message, and one more when
+  it is back.
 - **Every score is explainable.** A parked typosquat is `info`, one whose
   page names you is `critical`, and each 0–100 score traces to its
   evidence.
-- **It is small enough to audit.** About 13,500 lines of Go, SQLite built
+- **It is small enough to audit.** About 15,000 lines of Go, SQLite built
   in, no front-end build and no ML.
 
 <table>
@@ -103,7 +108,8 @@ More screenshots and the full tour: [The console](docs/console.md).
 | [Install](docs/install.md) | Windows, Linux, macOS, Docker, Compose with Tor, from source, upgrading |
 | [Running on Windows](docs/windows.md) | Tor and openTIcollect as Windows services; IPv6 trouble |
 | [The console](docs/console.md) | triage features, every page, screenshots, how it works |
-| [Collectors](docs/collectors.md) | all 20 sources and their keys, source health, crawler internals, known limits |
+| [Collectors](docs/collectors.md) | all 23 sources and their keys, what each sends out, source health, crawler internals, known limits |
+| [Coverage](docs/coverage.md) | the coverage map: which source watches what, how cells are judged, the blind spots no setting can fix |
 | [Domain protection](docs/domain-protection.md) | every domain signal and its severity, the typosquat engine |
 | [Integrations](docs/integrations.md) | read API and STIX 2.1, webhook payload and signature, email, correlation, backup |
 | [Configuration and security](docs/configuration.md) | every setting with its default, `.env` and the Settings page, HTTPS, exposing the console |

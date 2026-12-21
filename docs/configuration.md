@@ -103,6 +103,7 @@ default, and stored empty values where `.env` has one.
 | `FETCH_WINDOW_DAYS` | `30` | How far back time-windowed feeds look (OTX, abuse.ch, NVD, certwatch) |
 | `OTX_API_KEY`, `ABUSECH_AUTH_KEY`, `ABUSEIPDB_API_KEY`, `PULSEDIVE_API_KEY`, `INTELX_API_KEY` | empty | Keys for the feeds that need one |
 | `NVD_API_KEY` | empty | Optional; only raises the NVD rate limit |
+| `URLSCAN_API_KEY` | empty | Optional; a free urlscan.io account raises the search rate limit for the `urlscan` collector |
 
 ## Security
 

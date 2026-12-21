@@ -142,7 +142,7 @@ func (l *Lookalike) Run(ctx context.Context, in Input) (Result, error) {
 				defer func() { <-sem }()
 				defensive := false
 				if j.probe {
-					if pr, ok := l.probe(ctx, in.HTTP, j.r.domain, m, owned); ok {
+					if pr, ok := probeSite(ctx, in.HTTP, j.r.domain, m, owned); ok {
 						switch {
 						case pr.defensive:
 							defensive = true
@@ -237,10 +237,10 @@ type probeResult struct {
 	finalHost string // where redirects ended up
 }
 
-// probe fetches the lookalike's home page, following redirects. Landing on
+// probeSite fetches a suspect domain's home page, following redirects. Landing on
 // an owned domain marks it a defensive registration; otherwise a page that
 // names the brand is likely impersonation.
-func (l *Lookalike) probe(ctx context.Context, client *http.Client, domain string,
+func probeSite(ctx context.Context, client *http.Client, domain string,
 	m *matcher.Matcher, owned []watchedDomain) (probeResult, bool) {
 	pctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()

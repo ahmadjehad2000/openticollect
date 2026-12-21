@@ -1,0 +1,68 @@
+{{define "content"}}
+{{with .Data}}
+{{if .Err}}<div class="error-banner">{{.Err}}</div>{{end}}
+{{if not .Rows}}
+<div class="empty card"><strong>Nothing to map yet</strong><span>Add a domain or brand on <a href="/keywords">Keywords</a> and this page shows which threats are watched for it.</span></div>
+{{else}}
+<div class="cov-summary">
+<p><strong>{{.Covered}} of {{.Cells}}</strong> watch areas have a working source.
+{{with len .Gaps}}<a class="link" href="#gaps">{{.}} need attention</a>{{else}}Nothing is blind right now.{{end}}</p>
+<ul class="cov-legend" aria-label="Legend">
+<li><span class="cov cov-covered">Covered</span> at least one source is working</li>
+<li><span class="cov cov-degraded">Degraded</span> the sources that could see it are failing or paused</li>
+<li><span class="cov cov-blind">Blind</span> no source is turned on</li>
+</ul>
+</div>
+<div class="table-wrap scroll-x">
+<table class="data-table cov-table">
+<thead><tr>
+<th scope="col">Watching</th>
+{{range .Categories}}<th scope="col" title="{{.Blurb}}">{{.Label}}</th>{{end}}
+<th scope="col" class="num" title="Findings in the last {{$.Data.WindowDays}} days">Findings, {{$.Data.WindowDays}}d</th>
+</tr></thead>
+<tbody>
+{{range .Rows}}
+<tr>
+<th scope="row"><span class="cov-label">{{.Label}}</span> <span class="badge">{{if .FromAsset}}owned domain{{else}}{{.Kind}}{{end}}</span></th>
+{{range .Cells}}
+<td>{{if eq .State "na"}}<span class="cov cov-na" title="No source can look for this kind of entry here">n/a</span>{{else}}<span class="cov cov-{{.State}}" title="{{.Title}}">{{.State}}<span class="cov-count">{{.Working}}/{{len .Sources}}</span></span>{{if .Findings}} <span class="muted cov-findings">{{.Findings}}</span>{{end}}{{end}}</td>
+{{end}}
+<td class="num">{{if .Findings}}<a href="/findings?q={{.Label}}">{{.Findings}}</a>{{else}}<span class="muted">0</span>{{end}}</td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+<p class="table-note">Each cell counts working sources out of those that can look; hover a cell for each source's state. Counts beside a cell are findings from those sources in the last {{.WindowDays}} days.</p>
+
+{{if .Gaps}}
+<section id="gaps" class="cov-section">
+<div class="section-head"><h2>Blind spots and failures</h2></div>
+<ul class="cov-gaps">
+{{range .Gaps}}
+<li class="cov-gap cov-gap-{{.State}}"><span class="cov cov-{{.State}}">{{.State}}</span><span>{{.Text}}</span> <a class="link" href="{{.Link}}">{{.Fix}}</a></li>
+{{end}}
+</ul>
+</section>
+{{end}}
+{{end}}
+
+{{if .Context}}
+<section class="cov-section">
+<div class="section-head"><h2>Threat context feeds</h2><a class="link" href="/sources">Sources</a></div>
+<p class="table-note">These bring vulnerability, malware and reputation context rather than watching your names.</p>
+<ul class="cov-context">
+{{range .Context}}<li><span class="cov cov-{{.Class}}">{{.Name}}</span> <span class="muted">{{.StateText}}{{if and .Detail (ne .State "ok")}} · {{.Detail}}{{end}}</span></li>
+{{end}}</ul>
+</section>
+{{end}}
+
+<section class="cov-section">
+<div class="section-head"><h2>Not covered by design</h2></div>
+<div class="callout">
+{{icon "eye"}}
+<p>No free, lawful source reaches these, so no setting here will light them up: private or invite-only Telegram groups and closed forums that need an account, X (Twitter) without a paid API, real-time certificate streams (certificate logs are polled instead), and stealer-log marketplaces themselves (stealer exposure comes from Hudson Rock's counts, not the logs). See <a href="https://github.com/ahmadjehad2000/openticollect/blob/master/docs/coverage.md">docs/coverage.md</a>.</p>
+</div>
+</section>
+{{end}}
+{{end}}

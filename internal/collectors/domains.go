@@ -179,3 +179,18 @@ func namesake(host string, k models.Keyword) bool {
 	suffix, _ := publicsuffix.PublicSuffix(reg)
 	return squash(strings.TrimSuffix(reg, "."+suffix)) == squash(k.Value)
 }
+
+// TargetKind says how collectors can use a keyword: "domain" for a
+// registrable domain (acme.com), "brand" for a single word that can be hunted
+// inside other people's domain names (acme), "text" for anything else
+// (phrases, regexes, email addresses), which only text-matching sources use.
+func TargetKind(k models.Keyword) string {
+	k.Enabled = true
+	if len(watchedDomains([]models.Keyword{k})) > 0 {
+		return "domain"
+	}
+	if len(brandTerms([]models.Keyword{k})) > 0 {
+		return "brand"
+	}
+	return "text"
+}
