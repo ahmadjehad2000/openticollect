@@ -124,7 +124,6 @@ func All(cfg *config.Config) []Collector {
 		NewSecretScanner(cfg),
 		NewRSSFeeds(cfg),
 		NewTelegram(cfg),
-		NewX(cfg),
 		NewDarkweb(cfg),
 		NewRansomware(cfg),
 		NewCertWatch(cfg),

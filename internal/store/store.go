@@ -67,6 +67,15 @@ func migrate(db *sql.DB) error {
 			return fmt.Errorf("store: migrate: %w", err)
 		}
 	}
+	// Collectors that no longer exist: drop their schedule, run history and
+	// crawl state. Their findings stay, as history.
+	for _, gone := range []string{"x"} {
+		for _, table := range []string{"source_state", "source_runs", "collector_state"} {
+			if _, err := db.Exec(`DELETE FROM `+table+` WHERE source = ?`, gone); err != nil {
+				return fmt.Errorf("store: migrate: drop %s from %s: %w", gone, table, err)
+			}
+		}
+	}
 	return nil
 }
 
