@@ -1,6 +1,7 @@
 package correlation
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -77,5 +78,31 @@ func TestAlertToFindingDedupesPerDay(t *testing.T) {
 	h3 := AlertToFinding(a, now.Add(24*time.Hour)).Hash
 	if h1 != h2 || h1 == h3 {
 		t.Fatalf("hash should repeat within a day and change the next day: %s %s %s", h1, h2, h3)
+	}
+}
+
+// Nine pages of one website read by the site crawler are one thing, not an
+// activity burst; nine Telegram posts still are.
+func TestBurstCountsCrawledSiteOnce(t *testing.T) {
+	var pages, posts []models.Finding
+	for i := 0; i < 9; i++ {
+		pages = append(pages, models.Finding{Source: "webscraper", MatchedKeyword: "zaintech", Severity: "critical",
+			SourceURL: fmt.Sprintf("https://www.zaintech.com/page%d", i), CreatedAt: now.Add(-time.Minute)})
+		posts = append(posts, models.Finding{Source: "telegram", MatchedKeyword: "zaintech", Severity: "warn",
+			SourceURL: fmt.Sprintf("https://t.me/leaks/%d", 100+i), CreatedAt: now.Add(-time.Minute)})
+	}
+	if got := smartCorrelate(pages, now); len(got) != 0 {
+		t.Fatalf("pages of one crawled site made a burst: %+v", got)
+	}
+	if got := smartCorrelate(posts, now); len(got) != 1 {
+		t.Fatalf("9 Telegram posts: %d alerts, want 1", len(got))
+	}
+	var sites []models.Finding
+	for i := 0; i < 5; i++ {
+		sites = append(sites, models.Finding{Source: "webscraper", MatchedKeyword: "zaintech", Severity: "warn",
+			SourceURL: fmt.Sprintf("https://forum%d-example.net/t", i), CreatedAt: now.Add(-time.Minute)})
+	}
+	if got := smartCorrelate(sites, now); len(got) != 1 {
+		t.Fatalf("5 different crawled sites: %d alerts, want 1", len(got))
 	}
 }

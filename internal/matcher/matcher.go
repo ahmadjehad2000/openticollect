@@ -160,11 +160,36 @@ func Excerpt(text string, at, length int) string {
 	if end > len(text) {
 		end = len(text)
 	}
-	ex := text[start:end]
+	// Never cut a multi-byte character in half.
+	for start > 0 && !utf8.RuneStart(text[start]) {
+		start--
+	}
+	for end < len(text) && !utf8.RuneStart(text[end]) {
+		end++
+	}
+	ex := tidyExcerpt(text[start:end])
 	if len(ex) > maxExcerpt {
-		ex = ex[:maxExcerpt]
+		cut := maxExcerpt
+		for cut > 0 && !utf8.RuneStart(ex[cut]) {
+			cut--
+		}
+		ex = ex[:cut]
 	}
 	return ex
+}
+
+var (
+	spaceRun = regexp.MustCompile(`[ \t\f\v\r]{2,}`)
+	blankRun = regexp.MustCompile(`\n[ \t\f\v\r]*(?:\n[ \t\f\v\r]*)+`)
+)
+
+// tidyExcerpt removes layout whitespace from an excerpt while keeping single
+// line breaks, which stealer logs and combo lists rely on. A window of a web
+// page could otherwise be blank lines only, and show as an empty excerpt.
+func tidyExcerpt(s string) string {
+	s = blankRun.ReplaceAllString(s, "\n")
+	s = spaceRun.ReplaceAllString(s, " ")
+	return strings.TrimSpace(s)
 }
 
 // indexWholeWord returns the byte offset of the first whole-word occurrence of

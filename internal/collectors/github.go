@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -88,6 +89,11 @@ func (g *GitHub) Run(ctx context.Context, in Input) (Result, error) {
 		return res, nil
 	}
 	m := matcher.New(domainKeywords(in))
+	var domains []string
+	for _, d := range watchedDomains(domainKeywords(in)) {
+		domains = append(domains, d.Domain)
+	}
+	dropped := 0
 	headers := map[string]string{
 		"Authorization":        "Bearer " + g.token,
 		"Accept":               "application/vnd.github.text-match+json",
@@ -113,7 +119,15 @@ func (g *GitHub) Run(ctx context.Context, in Input) (Result, error) {
 			res.ItemsFetched++
 			var frags []string
 			for _, tm := range it.TextMatches {
-				frags = append(frags, tm.Fragment)
+				if g.leakLike(tm.Fragment, domains) {
+					frags = append(frags, tm.Fragment)
+				}
+			}
+			if len(frags) == 0 {
+				// GitHub matched the domain and the secret word somewhere in
+				// the file, not together: a domain list, a changelog.
+				dropped++
+				continue
 			}
 			text := it.Repository.FullName + "/" + it.Path + "\n" + strings.Join(frags, "\n…\n")
 			raw, _ := json.Marshal(map[string]any{
@@ -124,8 +138,76 @@ func (g *GitHub) Run(ctx context.Context, in Input) (Result, error) {
 				scanText("github", it.HTMLURL, text, string(raw), m)...)
 		}
 	}
+	if dropped > 0 {
+		in.Logger.Info("github: ignored results where the domain and secret word were not together", "files", dropped)
+	}
 	if ok == 0 {
 		return res, fmt.Errorf("github: every code search failed")
 	}
 	return res, nil
+}
+
+var (
+	// listLine is a line holding one domain name and nothing else, maybe
+	// numbered or quoted: the shape of domain lists and blocklists.
+	listLine = regexp.MustCompile(`^[\s\d.,;:#*"'\-|\[\]]*[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+[\s,;"'|\]]*$`)
+	// secretWord names a credential in code or config. Letters and digits
+	// bound a word but "_" does not, so DB_PASSWORD counts and
+	// passwordreset.com does not.
+	secretWord = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|auth|credentials?|private[_-]?key|conn(?:ection)?[_-]?string)(?:$|[^a-z0-9])`)
+)
+
+// leakLike reports whether a code fragment looks like a leak: a line naming
+// one of the domains has, on it or the line next to it, a configured search
+// term, a credential word or a secret pattern. Fragments that are mostly
+// bare domain names, such as expired-domain and blocklists, never count.
+func (g *GitHub) leakLike(frag string, domains []string) bool {
+	var lines []string
+	listish := 0
+	for _, l := range strings.Split(frag, "\n") {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		lines = append(lines, l)
+		if listLine.MatchString(l) {
+			listish++
+		}
+	}
+	if len(lines) >= 3 && listish*5 >= len(lines)*4 {
+		return false
+	}
+	terms := make([]*regexp.Regexp, 0, len(g.terms))
+	for _, t := range g.terms {
+		if t = strings.TrimSpace(t); t != "" {
+			terms = append(terms, regexp.MustCompile(`(?i)(?:^|[^a-z0-9])`+regexp.QuoteMeta(t)+`(?:$|[^a-z0-9])`))
+		}
+	}
+	for i, l := range lines {
+		low := strings.ToLower(l)
+		named := false
+		for _, d := range domains {
+			if strings.Contains(low, strings.ToLower(d)) {
+				named = true
+				break
+			}
+		}
+		if !named {
+			continue
+		}
+		window := strings.Join(lines[max(0, i-1):min(len(lines), i+2)], "\n")
+		if secretWord.MatchString(window) {
+			return true
+		}
+		for _, t := range terms {
+			if t.MatchString(window) {
+				return true
+			}
+		}
+		for _, p := range secretPatterns {
+			if p.re.MatchString(window) {
+				return true
+			}
+		}
+	}
+	return false
 }

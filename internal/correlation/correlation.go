@@ -10,10 +10,12 @@ package correlation
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
 
+	"golang.org/x/net/publicsuffix"
 	"openticollect/internal/models"
 )
 
@@ -76,16 +78,35 @@ func (r *Runner) Correlate(recent []models.Finding,
 type group struct {
 	keyword string
 	sources map[string]bool
+	items   map[string]bool   // distinct things found; see itemOf
 	urls    map[string]string // source -> first non-empty source_url seen
 	count   int
 	maxSev  int
+}
+
+// itemOf is what one finding counts as toward a burst. Each finding counts
+// once, except pages that the site crawlers (webscraper, secretscanner) read
+// from one website: those count once per site. A crawl of a site that names
+// you on every page, such as your own, is one thing, not an activity burst;
+// five posts in Telegram channels or five pastes still are.
+func itemOf(f models.Finding, i int) string {
+	if f.Source == "webscraper" || f.Source == "secretscanner" {
+		if u, err := url.Parse(f.SourceURL); err == nil && u.Hostname() != "" {
+			host := strings.ToLower(u.Hostname())
+			if reg, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
+				host = reg
+			}
+			return f.Source + ":" + host
+		}
+	}
+	return fmt.Sprintf("finding:%d", i)
 }
 
 // groupByKeyword aggregates findings created at/after cutoff, keyed by keyword.
 // If keyword is non-empty, only that keyword is considered.
 func groupByKeyword(findings []models.Finding, cutoff time.Time, keyword string) map[string]*group {
 	groups := map[string]*group{}
-	for _, f := range findings {
+	for i, f := range findings {
 		if f.Source == Source {
 			continue // never correlate correlation output
 		}
@@ -97,10 +118,11 @@ func groupByKeyword(findings []models.Finding, cutoff time.Time, keyword string)
 		}
 		g := groups[f.MatchedKeyword]
 		if g == nil {
-			g = &group{keyword: f.MatchedKeyword, sources: map[string]bool{}, urls: map[string]string{}}
+			g = &group{keyword: f.MatchedKeyword, sources: map[string]bool{}, items: map[string]bool{}, urls: map[string]string{}}
 			groups[f.MatchedKeyword] = g
 		}
 		g.sources[f.Source] = true
+		g.items[itemOf(f, i)] = true
 		if f.SourceURL != "" && g.urls[f.Source] == "" {
 			g.urls[f.Source] = f.SourceURL
 		}
@@ -181,7 +203,7 @@ func smartCorrelate(findings []models.Finding, now time.Time) []Alert {
 	for _, k := range keys {
 		g := groups[k]
 		multiSource := len(g.sources) >= 2
-		burst := g.count >= burstThreshold
+		burst := len(g.items) >= burstThreshold
 		if !multiSource && !burst {
 			continue
 		}
