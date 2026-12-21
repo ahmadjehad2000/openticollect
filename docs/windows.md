@@ -28,7 +28,11 @@ Every command below runs in a terminal opened with **Run as administrator**.
    C:\Tor\tor\tor.exe --service install -options -f C:\Tor\torrc
    ```
 
-   Tor confirms that the service was installed and started.
+   Tor confirms that the service was installed and started. If the `tor`
+   service stops right away, its reason is in Event Viewer under
+   *Windows Logs → Application*. Usually the service account cannot write
+   to `C:\Tor\data`; give it write access, or point `DataDirectory` at a
+   folder it can write to, then run `sc start tor`.
 
 ## 2. openTIcollect
 

@@ -1,7 +1,7 @@
 # Collectors
 
-openTIcollect runs 21 collectors, each on its own schedule with jitter,
-exponential backoff, and a time budget. **15 of them need no key.** A
+openTIcollect runs 20 collectors, each on its own schedule with jitter,
+exponential backoff, and a time budget. **14 of them need no key.** A
 collector that is missing its configuration shows as *misconfigured* on the
 **Sources** page and never blocks the others.
 
@@ -16,11 +16,10 @@ collector that is missing its configuration shows as *misconfigured* on the
 | `telegram` | Public channels, read with a saved position per channel. Scans file names, link previews, and forwards, and discovers new channels | none |
 | `darkweb` | Ahmia search, plus a budgeted Tor crawl of your onion list, search hits, live ransomware leak sites, and previously found onions | none (Tor for the crawl) |
 | `ransomware` | Victim posts on ransomware leak sites (ransomware.live, RansomLook), plus a search of older posts | none |
-| `pastes` | New public pastes on Pastebin, dpaste, and ideone. Each paste is read once | none (optional `PASTEBIN_SCRAPE`) |
-| `github` | Public code naming your domains next to passwords, secrets, or tokens | `GITHUB_TOKEN` |
+| `pastes` | New public pastes on dpaste and ideone, and Pastebin through its scraping API. Each paste is read once | none (Pastebin needs `PASTEBIN_SCRAPE`) |
+| `github` | Public code naming your domains next to passwords, secrets, or tokens: on the same or the next line. Domain lists and blocklists are ignored | `GITHUB_TOKEN` |
 | `hibp` | HIBP breach catalog and Pwned Passwords | none |
 | `intelx` | Intelligence X free-tier search | `INTELX_API_KEY` |
-| `x` | X (Twitter) search through a Nitter instance | none |
 
 ### Domains and impersonation
 
@@ -37,7 +36,7 @@ These three are covered in depth in [Domain protection](domain-protection.md).
 | Collector | Watches | Key |
 |---|---|---|
 | `secretscanner` | Exposed keys and credentials at the URLs you list in `SECRETSCAN_URLS` | none |
-| `webscraper` | Your `WEBSCRAPER_URLS` watchlist. Honors robots.txt | none |
+| `webscraper` | Your `WEBSCRAPER_URLS` watchlist, one link deep. Honors robots.txt. Pages of your own domains, and a keyword's own site (`acme` on acme.com), are checked for exposed secrets instead of keyword matches | none |
 | `rssfeeds` | Breach, leak, and ransomware news feeds (curated defaults) | none |
 
 ### Threat-intel feeds
@@ -63,6 +62,25 @@ and the Dashboard's **Needs attention** list show a source as:
   site was blocked, or crt.sh answered with stale data.
 - **Auto-paused.** It failed 12 runs in a row. The last error is shown.
   Switching the source back on clears the pause.
+
+Breakage also reaches you, through the webhook and email you set up for
+findings:
+
+- A source that fails 3 runs in a row sends one message. Being auto-paused
+  sends one critical message.
+- The next good run sends one "working again" message.
+- The Tor proxy is checked every minute (`TELEGRAM_PROXY` too, if it is a
+  separate proxy). While it does not answer, every page shows a
+  *Collection stopped* banner, and one message goes out when it stops and
+  one when it is back.
+
+These messages have source `openticollect` and keyword `source-health` in
+the webhook payload. They are not stored as findings. A restart does not
+repeat them.
+
+The **pastes** collector rests a paste site that fails 3 runs in a row: for
+10 minutes, doubling up to 6 hours. Then it tries the site again. While a
+site rests, it is not fetched and not logged every minute.
 
 The **Test** button runs any source on demand. A test does not move its crawl
 position.
@@ -141,11 +159,14 @@ How the crawl runs:
   - Your own domains are checked through Cert Spotter, which is current but
     matches exact domains only.
 - **Paste sites** are limited to the ones with a public list of recent pastes
-  and free raw text: Pastebin, dpaste, and ideone. Pastebin's scraping API
-  sees more, but it needs a PRO account and an allowlisted IP. Turn it on with
-  `PASTEBIN_SCRAPE=true`.
-- **Public X (Nitter) instances** are unreliable. A self-hosted Nitter is the
-  dependable option.
+  and free raw text: dpaste and ideone.
+  - Pastebin's public archive has only listed 42-day-old pastes, whose raw
+    links answer 404, since December 2026. So Pastebin is read only through
+    its scraping API, which needs a PRO account and an allowlisted IP.
+  - Turn it on with `PASTEBIN_SCRAPE=true`.
+- **X (Twitter) is not covered.** Reading X needs an account or a Nitter
+  instance, and the public Nitter instances have shut down, so the X
+  collector was removed in 0.9.0.
 - **The dark web** changes constantly. Leak sites move and go down, and some
   pages need JavaScript or a CAPTCHA. The crawler reads what is reachable as
   plain HTML.

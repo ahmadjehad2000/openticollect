@@ -1,15 +1,36 @@
 # Configuration and security
 
-Everything is set by environment variables. They are read from `.env` in the
-working directory, then from the process environment. The commented template
-is [`.env.backup`](../.env.backup).
+Everything is set by environment variables, read from `.env` in the working
+directory. A variable already set in the process environment wins over the
+same one in `.env`. The commented template is [`.env.backup`](../.env.backup).
+
+[Back to the README](../README.md)
+
+## The Settings page and `.env`
 
 Most settings can also be changed while the app runs, on the **Settings**
 page. Saving there restarts the service in-process, so the new values take
-effect at once. Secrets are masked; tick **Clear** next to a secret to remove
-it.
+effect at once.
 
-[Back to the README](../README.md)
+- **`.env` is the base.** The Settings page stores only the values you change
+  there, so a later edit to `.env` takes effect for everything you did not
+  change on the page.
+- **Each row shows where its value comes from:**
+  - *.env*: from `.env` or the environment
+  - *default*: not set anywhere
+  - *Set here*: stored by the Settings page, which applies instead of `.env`
+- **Reset to .env.** On a *Set here* row, tick **Reset to .env** and save to
+  drop the stored value. Saving a value equal to `.env` drops it as well.
+- **Secrets** are masked. Leave a secret blank to keep it. Tick **Clear** to
+  remove it, which also hides a value that `.env` sets.
+- **Startup warnings.** At startup, every stored value that hides a different
+  `.env` value is logged.
+
+Before 0.9.0, every save stored every field, which froze the `.env` values
+of that moment, such as an empty `TOR_PROXY`. Starting 0.9.0 the first time
+cleans that up once. It removes stored values equal to `.env` or the
+default, and stored empty values where `.env` has one.
+
 
 ## Reference
 
@@ -25,6 +46,7 @@ it.
 | `API_KEY` | empty | Bearer token for `/api/*`. The API is off without it |
 | `RETENTION_DAYS` | `180` | Days to keep reviewed and suppressed findings. `0` keeps everything |
 | `HTTP_USER_AGENT` | built in | User-Agent sent by every collector |
+| `NETWORK_IPV4_ONLY` | `false` | Connect over IPv4 only. Turn on where IPv6 is broken: sources fail with timeouts or `unexpected EOF` |
 
 ### Alerts
 
@@ -55,7 +77,7 @@ it.
 | `DARKWEB_DEPTH` | `2` | Link depth followed within each site |
 | `TOR_CONCURRENCY` | `6` | Parallel Tor circuits |
 | `ENABLE_RANSOMWARE` | `true` | Ransomware leak-site victim posts |
-| `PASTEBIN_SCRAPE` | `false` | Read Pastebin through its scraping API. Needs a PRO account and an allowlisted IP |
+| `PASTEBIN_SCRAPE` | `false` | Read Pastebin through its scraping API. Needs a PRO account and an allowlisted IP. Pastebin is skipped without it |
 
 ### Domains
 
@@ -78,7 +100,6 @@ it.
 | `WEBSCRAPER_URLS` | empty | Pages to watch, comma-separated |
 | `SECRETSCAN_URLS` | empty | URLs to scan for exposed keys |
 | `RSS_FEEDS` | curated set | News feeds |
-| `X_NITTER_INSTANCES`, `X_ACCOUNTS` | empty | Nitter base URLs, and handles whose timelines are scanned |
 | `FETCH_WINDOW_DAYS` | `30` | How far back time-windowed feeds look (OTX, abuse.ch, NVD, certwatch) |
 | `OTX_API_KEY`, `ABUSECH_AUTH_KEY`, `ABUSEIPDB_API_KEY`, `PULSEDIVE_API_KEY`, `INTELX_API_KEY` | empty | Keys for the feeds that need one |
 | `NVD_API_KEY` | empty | Optional; only raises the NVD rate limit |
