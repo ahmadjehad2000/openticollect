@@ -13,7 +13,13 @@ type dashboardData struct {
 	Recent    []models.Finding
 	Activity  []activityItem
 	Attention []attentionItem
+	Coverage  coverageSummary
 	Err       string
+}
+
+// coverageSummary is the dashboard's line about the coverage map.
+type coverageSummary struct {
+	Rows, Covered, Cells, Blind, Degraded int
 }
 
 type kpiData struct {
@@ -65,6 +71,16 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	d.Attention = s.needsAttention()
+	if rep, err := s.coverageReport(); err == nil {
+		d.Coverage = coverageSummary{Rows: len(rep.Rows), Covered: rep.Covered, Cells: rep.Cells}
+		for _, g := range rep.Gaps {
+			if g.State == "blind" {
+				d.Coverage.Blind++
+			} else {
+				d.Coverage.Degraded++
+			}
+		}
+	}
 	attention := map[string]string{}
 	for _, a := range d.Attention {
 		attention[a.Name] = a.Kind

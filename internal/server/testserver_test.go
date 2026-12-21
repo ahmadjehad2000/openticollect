@@ -95,7 +95,7 @@ func (e *testEnv) do(t *testing.T, method, path string, form url.Values, headers
 
 func TestEveryPageRenders(t *testing.T) {
 	e := newTestEnv(t, nil)
-	for _, p := range []string{"/", "/findings", "/archive", "/correlation", "/analytics", "/sources", "/keywords", "/settings", "/logs", "/pulse", "/healthz"} {
+	for _, p := range []string{"/", "/findings", "/archive", "/correlation", "/analytics", "/sources", "/coverage", "/keywords", "/settings", "/logs", "/pulse", "/healthz"} {
 		resp, body := e.do(t, "GET", p, nil)
 		if resp.StatusCode != 200 {
 			t.Errorf("GET %s = %d: %.120s", p, resp.StatusCode, body)
