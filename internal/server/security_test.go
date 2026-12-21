@@ -107,9 +107,10 @@ func TestPartialSettingsSaveKeepsOtherFields(t *testing.T) {
 	if all, _ = e.store.AllSettings(); all["ENABLE_AHMIA"] != "false" {
 		t.Fatalf("unchecked bool saved as %q", all["ENABLE_AHMIA"])
 	}
+	// Checked is the default (on), so the override goes and the default applies.
 	e.do(t, "POST", "/settings", url.Values{"ENABLE_AHMIA": {"false", "true"}})
-	if all, _ = e.store.AllSettings(); all["ENABLE_AHMIA"] != "true" {
-		t.Fatalf("checked bool saved as %q", all["ENABLE_AHMIA"])
+	if all, _ = e.store.AllSettings(); all["ENABLE_AHMIA"] != "" {
+		t.Fatalf("checking a default-on bool stored %q; want no override", all["ENABLE_AHMIA"])
 	}
 }
 
@@ -151,6 +152,7 @@ func TestKeywordValidation(t *testing.T) {
 }
 
 func TestSecretClearAndAddressValidation(t *testing.T) {
+	t.Setenv("SMTP_PASS", "from-dot-env") // .env sets it, so Clear must hide it
 	e := newTestEnv(t, nil)
 	e.store.PutSetting("WEBHOOK_SECRET", "s3cret-value")
 	e.store.PutSetting("SMTP_PASS", "mail-pass")

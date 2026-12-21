@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 
@@ -95,9 +94,11 @@ var settingGroups = []struct {
 
 type settingFieldView struct {
 	settingField
-	Value  string // current value, non-secret
-	Masked string // masked current value, secret fields
-	On     bool   // current state, bool fields
+	Value    string // current value, non-secret
+	Masked   string // masked current value, secret fields
+	On       bool   // current state, bool fields
+	Origin   string // originDefault, originEnv or originSettings
+	Overlaid bool   // a Settings-page value hides a different .env value
 }
 
 type settingsGroupView struct {
@@ -110,18 +111,18 @@ type settingsData struct {
 	Err    string
 }
 
-func buildSettingsView() []settingsGroupView {
+// buildSettingsView shows each field's effective value and where it comes
+// from: .env (or the environment), a Settings-page override, or the default.
+func buildSettingsView(baseline, stored map[string]string) []settingsGroupView {
 	var out []settingsGroupView
 	for _, g := range settingGroups {
 		gv := settingsGroupView{Name: g.Name}
 		for _, f := range g.Fields {
-			cur := os.Getenv(f.Env)
-			if cur == "" {
-				// Show the effective value, so saving the form never flips a
-				// default-on toggle off just because it was unset in .env.
-				cur = f.Default
-			}
-			fv := settingFieldView{settingField: f}
+			// The effective value is shown even when it is a default, so
+			// saving the form never flips a default-on toggle off.
+			cur, origin := resolveSetting(f, baseline, stored)
+			fv := settingFieldView{settingField: f, Origin: origin,
+				Overlaid: origin == originSettings && baseline[f.Env] != "" && cur != baseline[f.Env]}
 			switch {
 			case f.Secret:
 				fv.Masked = config.Mask(cur)
@@ -137,8 +138,16 @@ func buildSettingsView() []settingsGroupView {
 	return out
 }
 
+func (s *Server) settingsView() []settingsGroupView {
+	stored, err := s.store.AllSettings()
+	if err != nil {
+		s.log.Warn("settings: read overrides failed", "err", err)
+	}
+	return buildSettingsView(s.baseline, stored)
+}
+
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
-	s.renderSettings(w, settingsData{Groups: buildSettingsView()})
+	s.renderSettings(w, settingsData{Groups: s.settingsView()})
 }
 
 func (s *Server) renderSettings(w http.ResponseWriter, d settingsData) {
@@ -204,20 +213,32 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	// Persist only the fields the request carries, so a partial save (a
 	// script, or a forged request) never blanks unrelated settings. The form
 	// sends every field; each bool is preceded by a hidden "false" so an
-	// unchecked box is still present. Secret fields left blank are kept.
+	// unchecked box is still present.
+	//
+	// Only real changes are stored. A value equal to what .env (or the
+	// default) gives removes the override, so .env stays in charge of it and
+	// a later edit to .env takes effect. "Reset to .env" removes it too.
 	for _, g := range settingGroups {
 		for _, f := range g.Fields {
-			vals, present := r.PostForm[f.Env]
-			if !present && f.Secret && r.PostForm.Get(f.Env+"__clear") != "" {
-				vals, present = []string{""}, true
-			}
-			if !present {
+			if r.PostForm.Get(f.Env+"__reset") != "" {
+				if err := s.store.DeleteSetting(f.Env); err != nil {
+					s.settingsError(w, err.Error())
+					return
+				}
 				continue
 			}
-			v := strings.TrimSpace(vals[len(vals)-1])
+			clear := f.Secret && r.PostForm.Get(f.Env+"__clear") != ""
+			vals, present := r.PostForm[f.Env]
+			if !present && !clear {
+				continue
+			}
+			v := ""
+			if present {
+				v = strings.TrimSpace(vals[len(vals)-1])
+			}
 			switch {
-			case f.Secret && r.PostForm.Get(f.Env+"__clear") != "":
-				v = "" // "Clear" ticked: store an empty value, which also hides any .env value
+			case clear:
+				v = "" // "Clear" ticked
 			case f.Kind == "bool":
 				if v != "true" {
 					v = "false"
@@ -225,7 +246,15 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 			case f.Secret && v == "":
 				continue // blank => keep current secret
 			}
-			if err := s.store.PutSetting(f.Env, v); err != nil {
+			var err error
+			if v == baseValue(f, s.baseline) {
+				err = s.store.DeleteSetting(f.Env)
+			} else {
+				// Includes a cleared secret that .env sets: the empty
+				// override is what hides the .env value.
+				err = s.store.PutSetting(f.Env, v)
+			}
+			if err != nil {
 				s.settingsError(w, err.Error())
 				return
 			}
@@ -243,7 +272,7 @@ func (s *Server) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) settingsError(w http.ResponseWriter, msg string) {
-	s.renderSettings(w, settingsData{Groups: buildSettingsView(), Err: msg})
+	s.renderSettings(w, settingsData{Groups: s.settingsView(), Err: msg})
 }
 
 // restartPage is shown after a settings save; it reconnects once the service

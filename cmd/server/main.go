@@ -38,7 +38,11 @@ func main() {
 	}
 	// The log buffer outlives restarts so the Logs page keeps its history.
 	logs := logbuf.New(500)
+	// The environment the process started with. Each run starts from it, so
+	// .env is read again after a settings restart and removed overrides go.
+	pristine := os.Environ()
 	for {
+		config.RestoreEnv(pristine)
 		err := run(logs)
 		if errors.Is(err, errRestart) {
 			// Restart in-process: run builds config, store, scheduler and server
@@ -71,6 +75,12 @@ func run(logs *logbuf.Buffer) error {
 		return fmt.Errorf("store: %w", err)
 	}
 	defer st.Close()
+
+	// baseline is the configuration before Settings-page overrides: the
+	// environment plus .env (config.Load has just read it). The Settings page
+	// compares against it, so it stores only real changes.
+	baseline := config.Environ()
+	server.ReconcileStoredSettings(st, baseline, slog.Default())
 
 	// Overlay settings persisted via the Settings page on top of the
 	// environment, then reload so the merged config is authoritative.
@@ -139,6 +149,7 @@ func run(logs *logbuf.Buffer) error {
 	if err != nil {
 		return fmt.Errorf("server: %w", err)
 	}
+	srv.SetBaseline(baseline)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

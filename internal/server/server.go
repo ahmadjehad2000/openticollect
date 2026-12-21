@@ -40,6 +40,9 @@ type Server struct {
 	mux      http.Handler
 	restart  func() // triggers a graceful self-restart; nil disables it
 	limiter  *loginLimiter
+	// baseline is the configuration before Settings-page overrides: the
+	// process environment plus .env. See SetBaseline.
+	baseline map[string]string
 }
 
 // SetRestart installs the callback used to apply settings changes.
@@ -83,7 +86,8 @@ func New(cfg *config.Config, st *store.Store, sched NextRunner,
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Server{cfg: cfg, store: st, sched: sched, cols: cols, log: log, logs: logs}
+	s := &Server{cfg: cfg, store: st, sched: sched, cols: cols, log: log, logs: logs,
+		baseline: config.Environ()}
 	if err := s.parseTemplates(); err != nil {
 		return nil, err
 	}

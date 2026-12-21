@@ -12,16 +12,14 @@
 <h2>{{$g.Name}}</h2>
 <div class="settings-grid">
 {{range $g.Fields}}
-{{if .Secret}}<div class="setting-row">
+<div class="setting-row{{if eq .Kind "bool"}} setting-switch{{end}}">
 <label class="setting-label" for="set-{{.Env}}">{{.Label}}</label>
-{{else}}<label class="setting-row{{if eq .Kind "bool"}} setting-switch{{end}}">
-<span class="setting-label">{{.Label}}</span>{{end}}
 {{if eq .Kind "select"}}
 {{$cur := .Value}}
-<select name="{{.Env}}">{{range .Options}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select>
+<select id="set-{{.Env}}" name="{{.Env}}">{{range .Options}}<option value="{{.}}"{{if eq . $cur}} selected{{end}}>{{.}}</option>{{end}}</select>
 {{else if eq .Kind "bool"}}
 <input type="hidden" name="{{.Env}}" value="false">
-<input class="switch" type="checkbox" name="{{.Env}}" value="true"{{if .On}} checked{{end}}>
+<input id="set-{{.Env}}" class="switch" type="checkbox" name="{{.Env}}" value="true"{{if .On}} checked{{end}}>
 {{else if .Secret}}
 <span class="secret-field">
 <input id="set-{{.Env}}" type="password" name="{{.Env}}" placeholder="{{if eq .Masked "(not set)"}}Not set{{else}}Set, ends {{.Masked}}. Leave blank to keep{{end}}" autocomplete="off">
@@ -29,10 +27,14 @@
 {{if ne .Masked "(not set)"}}<label class="clear-secret"><input type="checkbox" name="{{.Env}}__clear" value="1"> Clear</label>{{end}}
 </span>
 {{else}}
-<input type="text" name="{{.Env}}" value="{{.Value}}" autocomplete="off" spellcheck="false">
+<input id="set-{{.Env}}" type="text" name="{{.Env}}" value="{{.Value}}" autocomplete="off" spellcheck="false">
 {{end}}
-<span class="setting-env mono">{{.Env}}</span>
-{{if .Secret}}</div>{{else}}</label>{{end}}
+<span class="setting-meta"><span class="setting-env mono">{{.Env}}</span>
+{{if eq .Origin "settings"}}<span class="origin origin-here" title="Stored by this page. It applies instead of .env.">{{if .Overlaid}}Set here, overrides .env{{else}}Set here{{end}}</span>
+<label class="clear-secret"><input type="checkbox" name="{{.Env}}__reset" value="1"> Reset to .env</label>
+{{else if eq .Origin "env"}}<span class="origin" title="Comes from .env or the environment.">.env</span>
+{{else}}<span class="origin origin-default" title="Not set anywhere; the built-in default applies.">default</span>{{end}}</span>
+</div>
 {{end}}
 </div>
 </section>
