@@ -57,6 +57,9 @@ type pageData struct {
 	Auth        bool   // basic auth configured
 	NewCount    int    // findings awaiting triage, shown in the sidebar
 	Insecure    bool   // listening beyond loopback with no password
+	// ProxyDown has one line per proxy that collection depends on and that
+	// is not answering (Tor for Telegram and the dark web).
+	ProxyDown   []string
 	Pulse       pulseData
 	AutoRefresh bool // the page re-fetches its content every 30s while live
 	Data        any
@@ -144,6 +147,9 @@ func (s *Server) render(w http.ResponseWriter, page string, d pageData) {
 	d.Auth = s.cfg.BasicAuthUser != "" && s.cfg.BasicAuthPass != ""
 	d.NewCount = s.newCount()
 	d.Insecure = s.cfg.ExposedWithoutAuth()
+	if pr, ok := s.sched.(interface{ ProxyProblems() []string }); ok {
+		d.ProxyDown = pr.ProxyProblems()
+	}
 	d.Pulse = s.pulse()
 	tmpl, ok := s.pages[page]
 	if !ok {

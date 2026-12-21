@@ -185,3 +185,21 @@ func TestSecretClearAndAddressValidation(t *testing.T) {
 		t.Fatalf("valid values rejected: %v", all)
 	}
 }
+
+type proxyDownSched struct{ fakeSched }
+
+func (proxyDownSched) ProxyProblems() []string {
+	return []string{"The Tor proxy at 127.0.0.1:9050 is not answering, so Telegram and dark-web crawling is stopped."}
+}
+
+func TestProxyDownBanner(t *testing.T) {
+	e := newTestEnv(t, nil)
+	if _, body := e.do(t, "GET", "/", nil); strings.Contains(body, "Collection stopped") {
+		t.Fatal("banner shown with no proxy problem")
+	}
+	e.srv.sched = proxyDownSched{}
+	_, body := e.do(t, "GET", "/sources", nil)
+	if !strings.Contains(body, "Collection stopped.</strong> The Tor proxy at 127.0.0.1:9050 is not answering") {
+		t.Error("no banner while the Tor proxy is down")
+	}
+}
