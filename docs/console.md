@@ -32,11 +32,12 @@ down the list in risk order and close findings without losing your place.
 
 | Page | What it is for |
 |---|---|
-| Dashboard | critical findings awaiting triage, new in 24 hours, sources that need attention, collection health |
+| Dashboard | critical findings awaiting triage, new in 24 hours, sources that need attention, coverage, collection health |
 | Findings | active matches with risk scores; filter, sort, open in the drawer |
 | Archive | reviewed and suppressed findings, which can be restored |
 | Correlation | correlated alerts and your own correlation rules |
 | Analytics | findings over time, yield per source, the indicator mix |
+| Coverage | each domain and brand against five threat types: covered, degraded or blind, and what to switch on ([more](coverage.md)) |
 | Sources | each collector's status, last error, health and next run; run any on demand |
 | Keywords | the watchlist, domains you own, defensive registrations, suppression rules |
 | Settings | the configuration in effect, where each value comes from, backup and restore |
@@ -107,7 +108,7 @@ flowchart LR
     TG -. forwarded-from channels .-> TG
 ```
 
-1. **Collect.** 20 collectors run on their own schedules, each with jitter,
+1. **Collect.** 23 collectors run on their own schedules, each with jitter,
    backoff and a time budget. See [Collectors](collectors.md).
 2. **Match.** Text is normalized first:
    - Unicode look-alikes, accents and extra whitespace are folded.

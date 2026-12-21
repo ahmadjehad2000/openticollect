@@ -2,7 +2,7 @@
 
 [Back to the README](../README.md)
 
-openTIcollect is about 13,500 lines of plain Go with eight direct
+openTIcollect is about 15,000 lines of plain Go with eight direct
 dependencies: no ML, no LLM, no ORM, no web framework, and no front-end
 build. SQLite is compiled in (pure Go, CGO-free).
 
@@ -50,7 +50,8 @@ Pushing a tag such as `v0.9.0` publishes a release:
 ```
 cmd/server/      entry point, wiring, graceful shutdown, Windows service
 internal/
-  collectors/    the 20 collectors and their saved crawl state
+  collectors/    the 23 collectors and their saved crawl state
+  coverage/      which collector watches which threat; the coverage map
   matcher/       normalized, whole-word keyword matching
   ioc/           indicator and leaked-credential extraction
   risk/          deterministic 0-100 risk scoring

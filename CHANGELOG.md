@@ -4,6 +4,59 @@ All notable changes to openTIcollect. Versions follow
 [Semantic Versioning](https://semver.org/); while the major version is 0,
 minor versions may include breaking changes, and they are listed first.
 
+## [0.10.0] - 2026-12-21
+
+Visibility: openTIcollect now sees infostealer exposure and live phishing,
+and shows where it is blind. Three new collectors need no key. Nothing
+existing changes behaviour, so there are no breaking changes.
+
+### Added
+
+- **`stealerexposure`: infostealer logs.** Once a day, for each of your
+  domains, Hudson Rock's free OSINT API says how many infected machines hold
+  logins for it, split into your staff, customers and third parties.
+  - **When it alerts:**
+    - On first sight, if staff or customers are exposed: critical when a
+      staff infection is under 90 days old.
+    - After that, only when a count rises: critical for staff, warn for
+      customers, info for a jump of 10% or more in third parties.
+  - Each finding lists the most exposed login pages (VPN, SSO, SharePoint),
+    the latest infection dates and the stealer families.
+  - Domains too large for the free search show as a warning and are retried
+    weekly.
+- **`phishfeeds`: live phishing infrastructure.** It reads these lists
+  whole, so no one learns what you watch:
+  - OpenPhish, every 6 hours
+  - Phishing.Database, every 2 hours
+  - Phishing Army, every 12 hours
+  - WhoisDS's daily list of about 70,000 newly registered domains
+
+  Entries are matched against your brand words, your domains, and typos of
+  them under any suffix. New domains that match are resolved and probed:
+  - mail servers or a live site → warn
+  - a page that names you → critical
+
+  Each feed has its own schedule and backoff, so one dead feed never
+  silences the rest.
+- **`urlscan`: phishing pages already seen in the wild.** It searches
+  urlscan.io for pages on domains under 30 days old whose title names your
+  brand, or that load files from your site. It reports a page only when the
+  title names you, and makes it critical when the host imitates you too or
+  the page hotlinks your files. `URLSCAN_API_KEY` is optional.
+- **Coverage page.** Every domain and brand against five threat types:
+  credentials, breach claims, phishing, DNS & certs, code & secrets.
+  - Each cell is covered, degraded or blind. It shows working sources out
+    of applicable ones and the findings from the last 30 days.
+  - Every gap becomes one sentence saying what broke or what to switch on.
+  - The Dashboard shows the totals.
+  - A test fails if a new collector is not on the map.
+- **Safe links for phishing findings.** They link to urlscan.io, never to
+  the phishing page, and addresses in excerpts are defanged
+  (`hxxps://acme-login[.]top`).
+- `docs/coverage.md`, and a "What leaves your machine" table in
+  `docs/collectors.md`. Hudson Rock, urlscan.io and GitHub see the names
+  you query.
+
 ## [0.9.0] - 2026-12-21
 
 The first tagged release. It closes every gap in
@@ -152,4 +205,5 @@ downloaded that build, download it again; its checksums differ.
 - After a settings save, `.env` is read again, and removed settings stop
   applying, without restarting the process.
 
+[0.10.0]: https://github.com/ahmadjehad2000/openticollect/releases/tag/v0.10.0
 [0.9.0]: https://github.com/ahmadjehad2000/openticollect/releases/tag/v0.9.0
